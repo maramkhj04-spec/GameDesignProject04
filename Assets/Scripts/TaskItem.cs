@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Unity.Netcode;
+using Unity.Netcode.Components;
 using UnityEngine;
 
 /// <summary>
@@ -44,6 +45,8 @@ public class TaskItem : NetworkBehaviour
     private Rigidbody rb;
     private Renderer[] renderers;
     private Collider[] colliders;
+    private bool[] rendererWasOn;   // what was switched ON in the scene (a mesh switched off there must stay off)
+    private bool[] colliderWasOn;
     private Vector3 startPosition;
     private Quaternion startRotation;
     private bool appliedHidden;
@@ -80,6 +83,10 @@ public class TaskItem : NetworkBehaviour
         rb = GetComponent<Rigidbody>();
         renderers = GetComponentsInChildren<Renderer>();
         colliders = GetComponentsInChildren<Collider>();
+        rendererWasOn = new bool[renderers.Length];
+        for (int i = 0; i < renderers.Length; i++) rendererWasOn[i] = renderers[i] != null && renderers[i].enabled;
+        colliderWasOn = new bool[colliders.Length];
+        for (int i = 0; i < colliders.Length; i++) colliderWasOn[i] = colliders[i] != null && colliders[i].enabled;
         startPosition = transform.position;
         startRotation = transform.rotation;
     }
@@ -130,8 +137,8 @@ public class TaskItem : NetworkBehaviour
         if (hidden != appliedHidden)
         {
             appliedHidden = hidden;
-            foreach (Renderer r in renderers) if (r != null) r.enabled = !hidden;
-            foreach (Collider c in colliders) if (c != null) c.enabled = !hidden;
+            for (int i = 0; i < renderers.Length; i++) if (renderers[i] != null) renderers[i].enabled = !hidden && rendererWasOn[i];
+            for (int i = 0; i < colliders.Length; i++) if (colliders[i] != null) colliders[i].enabled = !hidden && colliderWasOn[i];
         }
     }
 
@@ -222,6 +229,29 @@ public class TaskItem : NetworkBehaviour
         rb.angularVelocity = Vector3.zero;
         rb.isKinematic = true;
         netHidden.Value = true;
+    }
+
+    // >>> NEW (inventory): the item comes out of a bag. It appears at the position and counts as carried and let go
+    public void ServerRestoreAt(Vector3 position)
+    {
+        if (!IsServer) return;
+
+        carryable.enabled = true;
+        netLocked.Value = false;
+        netHidden.Value = false;
+
+        rb.isKinematic = false;
+        rb.linearVelocity = Vector3.zero;
+        rb.angularVelocity = Vector3.zero;
+
+        NetworkTransform netTransform = GetComponent<NetworkTransform>();
+        if (netTransform != null && netTransform.CanCommitToTransform)
+            netTransform.Teleport(position, transform.rotation, transform.localScale);
+        else
+            transform.position = position;
+
+        wasCarried = true;
+        idleTime = 0f;
     }
 
     /// <summary>Back to the starting place, carryable again (the day starts again).</summary>

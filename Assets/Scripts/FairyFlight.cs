@@ -8,6 +8,9 @@ using UnityEngine.InputSystem;
 ///
 /// Carrying: the Fairy CAN fly while she carries an item. She picks it up on the ground (E), flies up (F) with the item
 /// floating in front of her, and lets it go where she wants (E).
+///
+/// Stairs: while she flies she keeps the same height ABOVE THE GROUND under her. Flying up the stairs she rises,
+/// flying down the stairs she goes lower (see "Follow the ground").
 /// </summary>
 public class FairyFlight : ToyAbility
 {
@@ -25,6 +28,19 @@ public class FairyFlight : ToyAbility
     [Tooltip("Noise radius while flying (the cat hears you within this range). Walking uses Walk Noise Radius")]
     [SerializeField] private float flyNoiseRadius = 1.5f;
 
+    // >>> NEW: follow the ground (stairs)
+    [Header("Follow the ground (stairs)")]
+    [Tooltip("ON: while flying, she keeps her height ABOVE THE GROUND under her. Up the stairs she rises, down the stairs she goes lower. OFF: she stays at the height of the take-off (as before)")]
+    [SerializeField] private bool followGround = true;
+    [Tooltip("What counts as ground under her (floors, stairs, furniture). Everything = all of them. Items, toys, the Mother and the Cat never count")]
+    [SerializeField] private LayerMask followLayers = ~0;
+    [Tooltip("How fast her flying height changes, and her maximum up / down speed after she reached her height (meters per second). Higher = she follows the stairs faster")]
+    [SerializeField] private float followSpeed = 5f;
+    [Tooltip("She also looks this far in front of her (meters), so she rises BEFORE she hits the stairs. 0 = only under her")]
+    [SerializeField] private float lookAhead = 0.8f;
+    [Tooltip("She never goes higher than this above her take-off height (meters), so she does not rise to the ceiling over a tall piece of furniture")]
+    [SerializeField] private float maxExtraHeight = 4f;
+
     private readonly NetworkVariable<bool> netFlying = new NetworkVariable<bool>(false); // the fairy is in the air
 
     private Rigidbody rb;
@@ -34,6 +50,13 @@ public class FairyFlight : ToyAbility
     private bool isLanding;     // descending gradually
     private float flyTargetY;   // the height the fairy rises to
     private float flightTimer;
+
+    // >>> NEW: owner only, for following the ground
+    private float takeoffTargetY;   // the height of the take-off target (the limit for maxExtraHeight)
+    private float lastGroundY;      // the ground height under her the last time it was found
+    private float groundOffset;     // how high her center was above the ground at take-off
+    private bool reachedHeight;     // she reached the take-off height once
+    private static readonly RaycastHit[] groundHits = new RaycastHit[16];
 
     public bool IsFlying => netFlying.Value;          // synced: everybody knows
     public bool IsFlightActive => flightLocal;         // owner only: this machine is flying her right now
@@ -103,6 +126,14 @@ public class FairyFlight : ToyAbility
             isLanding = false;
             flightLocal = true;
             rb.useGravity = false;
+
+            // >>> NEW: remember the ground under her, to follow it later
+            takeoffTargetY = flyTargetY;
+            reachedHeight = false;
+            if (TryFindGroundBelow(transform.position, out float groundY)) lastGroundY = groundY;
+            else lastGroundY = transform.position.y - HalfHeight();
+            groundOffset = transform.position.y - lastGroundY;
+
             SetFlyingRpc(true);
         }
         else if (!isLanding)
@@ -130,8 +161,14 @@ public class FairyFlight : ToyAbility
         }
         else
         {
+            // >>> NEW: the target height follows the ground (stairs)
+            if (followGround) UpdateFollowTarget(flat);
+
+            if (!reachedHeight && transform.position.y >= takeoffTargetY - 0.2f) reachedHeight = true;
+            float limit = (followGround && reachedHeight) ? Mathf.Max(riseSpeed, followSpeed) : riseSpeed;
+
             // Smoothly rise to the target height, then hover there
-            vy = Mathf.Clamp((flyTargetY - transform.position.y) * 4f, -riseSpeed, riseSpeed);
+            vy = Mathf.Clamp((flyTargetY - transform.position.y) * 4f, -limit, limit);
         }
 
         rb.linearVelocity = new Vector3(flat.x, vy, flat.z);
@@ -141,6 +178,81 @@ public class FairyFlight : ToyAbility
             Toy.EmitSoundRadius(flyNoiseRadius);
         }
     }
+
+    #region Follow the ground (stairs)
+
+    private float HalfHeight()
+    {
+        Collider body = Toy.BodyCollider;
+        return body != null ? body.bounds.extents.y : 0.5f;
+    }
+
+    // Moves the target height: ground under her (and a bit in front of her) + the height she had at take-off + fly height
+    private void UpdateFollowTarget(Vector3 flatVelocity)
+    {
+        float ground = float.MinValue;
+        bool found = false;
+
+        // Under her
+        if (TryFindGroundBelow(transform.position, out float below))
+        {
+            ground = below;
+            found = true;
+        }
+
+        // In front of her: she rises before she reaches the stairs
+        Vector3 direction = new Vector3(flatVelocity.x, 0f, flatVelocity.z);
+        if (lookAhead > 0f && direction.sqrMagnitude > 0.01f)
+        {
+            Vector3 ahead = transform.position + direction.normalized * lookAhead;
+            if (TryFindGroundBelow(ahead, out float inFront))
+            {
+                ground = found ? Mathf.Max(ground, inFront) : inFront;
+                found = true;
+            }
+        }
+
+        // Nothing found (over a hole): keep the last ground height
+        if (!found) ground = lastGroundY;
+        lastGroundY = ground;
+
+        float wanted = ground + groundOffset + flyHeight;
+        wanted = Mathf.Min(wanted, takeoffTargetY + maxExtraHeight);
+
+        flyTargetY = Mathf.MoveTowards(flyTargetY, wanted, followSpeed * Time.fixedDeltaTime);
+    }
+
+    // The height of the ground under a point (items, toys, the Mother and the Cat are ignored)
+    private bool TryFindGroundBelow(Vector3 origin, out float groundY)
+    {
+        groundY = 0f;
+
+        int count = Physics.RaycastNonAlloc(origin, Vector3.down, groundHits, 40f, followLayers, QueryTriggerInteraction.Ignore);
+
+        float best = float.MaxValue;
+        bool found = false;
+
+        for (int i = 0; i < count; i++)
+        {
+            Collider c = groundHits[i].collider;
+            if (c == null) continue;
+            if (c.transform.IsChildOf(transform)) continue;
+            if (c.GetComponentInParent<Player>() != null) continue;
+            if (c.GetComponentInParent<CarryableItem>() != null) continue;
+            if (c.GetComponentInParent<MotherAI>() != null) continue;
+            if (c.GetComponentInParent<CatAI>() != null) continue;
+
+            if (groundHits[i].distance < best)
+            {
+                best = groundHits[i].distance;
+                groundY = groundHits[i].point.y;
+                found = true;
+            }
+        }
+        return found;
+    }
+
+    #endregion
 
     // Owner: stop controlling the flight (gravity back on)
     public void StopLocalFlight()
@@ -152,7 +264,7 @@ public class FairyFlight : ToyAbility
         rb.useGravity = true;
     }
 
-    // Server: make the fairy fall (caught / played dead / thrown out / died)
+    // Server: make the fairy fall (caught / played dead / thrown out / died / the day starts again)
     public void ServerForceLand()
     {
         if (!IsServer) return;

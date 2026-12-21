@@ -140,6 +140,13 @@ public class ToyClimber : ToyAbility
         climbingOnId.Value = Player.NoId;
     }
 
+    // >>> NEW: the day starts again (ToyRespawn calls it on the server): the toy gets off the Giraffe
+    public void ServerResetForNewDay()
+    {
+        if (!IsServer) return;
+        climbingOnId.Value = Player.NoId;
+    }
+
     // Server: drop the rider if anything takes control of either toy
     private void ValidateClimb()
     {

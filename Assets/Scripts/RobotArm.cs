@@ -25,6 +25,12 @@ using UnityEngine.Rendering;
 ///
 /// Put this on the Robot prefab (next to Player). No changes needed in other scripts.
 ///
+/// >>> NEW (animation): with an "Animator" assigned (the Robot MODEL child), this script also drives two Animator layers:
+///   Arm layer     : the raise-arm clip (Robot_hand_Baked). F raises the arm, the clip runs BACKWARDS to lower it.
+///   Fingers layer : the hand clip (Hand.fbx "Baked"). The hand closes while it holds an item or the ball, else it opens.
+/// The resting hand then follows the animation (the clips keep the hand bone at the wrist), so "Rest Raise" is not used.
+/// The body layer (layer 0) is driven by ToyAnimator only.
+///
 /// Setup:
 ///   Aim Camera  : PlayerCamera
 ///   Arm Anchor  : empty object at the wrist. Child of the ROBOT BODY, NOT a child of the hand
@@ -87,6 +93,21 @@ public class RobotArm : NetworkBehaviour
     [Header("HUD (owner only)")]
     [SerializeField] private bool showBallPrompt = true;
 
+    // >>> NEW (animation): the Arm and Fingers layers of the model's Animator
+    [Header("Animation (optional, Arm + Fingers layers)")]
+    [Tooltip("The Animator on the Robot MODEL child. Empty = no arm / finger animation (old behaviour)")]
+    [SerializeField] private Animator animator;
+    [SerializeField] private string armLayerName = "Arm";
+    [SerializeField] private string armStateName = "ArmRaise";
+    [SerializeField] private string fingerLayerName = "Fingers";
+    [SerializeField] private string fingerStateName = "HandGrip";
+    [Tooltip("Seconds to raise (or lower) the arm")]
+    [SerializeField] private float armRaiseTime = 0.5f;
+    [Tooltip("Seconds to close (or open) the fingers")]
+    [SerializeField] private float gripTime = 0.15f;
+    [Tooltip("The hand mesh renderers. The skinned hand mesh is NOT a child of the hand bone, so it is listed here (kept visible for the owner)")]
+    [SerializeField] private Renderer[] handRenderers;
+
     // Written by the owner, read by everybody
     private readonly NetworkVariable<bool> netExtended = new NetworkVariable<bool>(
         false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
@@ -105,6 +126,19 @@ public class RobotArm : NetworkBehaviour
     // Auto retract (owner only)
     private float airTimer;           // How long the hand has been out with nothing in front of it
     private bool autoRetracted;       // Hold mode: F is still held after the hand came back, wait until it is released
+
+    // >>> NEW (animation)
+    private int armLayer = -1;
+    private int fingerLayer = -1;
+    private int armStateHash;
+    private int fingerStateHash;
+    private float armT;               // 0 = arm down, 1 = arm raised (plays the clip forwards / backwards)
+    private float gripT;              // 0 = hand open, 1 = hand closed
+    private Vector3 animRestPos;      // the hand pose written by the Animator this frame
+    private Quaternion animRestRot;
+
+    // The Animator moves the resting hand (the clips keep the hand bone at the wrist)
+    private bool UseAnimatedRest => animator != null && animator.isActiveAndEnabled && animator.runtimeAnimatorController != null;
 
     private static readonly RaycastHit[] hits = new RaycastHit[16];
 
@@ -146,6 +180,17 @@ public class RobotArm : NetworkBehaviour
         {
             restLocalPos = hand.localPosition;
             restLocalRot = hand.localRotation;
+            animRestPos = hand.position;
+            animRestRot = hand.rotation;
+        }
+
+        // >>> NEW (animation): find the two layers (-1 = layer not found, that part is skipped)
+        if (animator != null)
+        {
+            armLayer = animator.GetLayerIndex(armLayerName);
+            fingerLayer = animator.GetLayerIndex(fingerLayerName);
+            armStateHash = Animator.StringToHash(armStateName);
+            fingerStateHash = Animator.StringToHash(fingerStateName);
         }
 
         if (line != null)
@@ -160,9 +205,25 @@ public class RobotArm : NetworkBehaviour
     {
         base.OnNetworkSpawn();
 
+        netExtended.OnValueChanged += OnExtendedSfx;
+
         // Late joiners: start from the current state
         t = netExtended.Value ? 1f : 0f;
         smoothedPoint = netExtended.Value ? netAimPoint.Value : RestWorldPos;
+    }
+
+    public override void OnNetworkDespawn()
+    {
+        netExtended.OnValueChanged -= OnExtendedSfx;
+        base.OnNetworkDespawn();
+    }
+
+    // Everybody hears the hand go out and come back (files: robot_hand_extend, robot_hand_retract)
+    private void OnExtendedSfx(bool oldValue, bool newValue)
+    {
+        string file = newValue ? "robot_hand_extend" : "robot_hand_retract";
+        if (!newValue && SoundBank.Get(file) == null) file = "robot_hand_extend";
+        SoundBank.PlayAt(file, transform.position);
     }
 
     // >>> CHANGED (item 3): the rest pose is the pose of the prefab, plus the small raise.
@@ -171,6 +232,7 @@ public class RobotArm : NetworkBehaviour
     {
         get
         {
+            if (UseAnimatedRest) return animRestPos; // >>> NEW (animation)
             Vector3 basePos = hand.parent != null ? hand.parent.TransformPoint(restLocalPos) : restLocalPos;
             return basePos + transform.TransformDirection(restRaiseOffset);
         }
@@ -180,6 +242,7 @@ public class RobotArm : NetworkBehaviour
     {
         get
         {
+            if (UseAnimatedRest) return animRestRot; // >>> NEW (animation)
             Quaternion baseRot = hand.parent != null ? hand.parent.rotation * restLocalRot : restLocalRot;
 
             // A positive angle swings a hanging hand forward / up (rotation around the Robot's left-right axis)
@@ -332,10 +395,18 @@ public class RobotArm : NetworkBehaviour
     {
         if (hand == null || armAnchor == null) return;
 
+        // >>> NEW (animation): the Animator already wrote this frame's hand pose. Keep it as the rest pose.
+        if (UseAnimatedRest)
+        {
+            animRestPos = hand.position;
+            animRestRot = hand.rotation;
+        }
+
         // PlayerCameraSetup hides all of the owner's renderers. The hand and the line must stay visible.
         if (IsOwner && !visibilityFixed) FixVisibility();
 
         bool extended = netExtended.Value;
+        UpdateArmAnimation(extended); // >>> NEW (animation)
         float time = extended ? extendTime : retractTime;
         t = Mathf.MoveTowards(t, extended ? 1f : 0f, Time.deltaTime / Mathf.Max(0.01f, time));
 
@@ -377,6 +448,29 @@ public class RobotArm : NetworkBehaviour
         DrawLine(e);
     }
 
+    // >>> NEW (animation): F raises the arm (clip forwards), letting go lowers it (same clip backwards).
+    // The fingers close while the Robot holds an item or the ball. Everybody runs this (the inputs are synced).
+    private void UpdateArmAnimation(bool extended)
+    {
+        if (!UseAnimatedRest) return;
+        float dt = Time.deltaTime;
+
+        if (armLayer >= 0)
+        {
+            armT = Mathf.MoveTowards(armT, extended ? 1f : 0f, dt / Mathf.Max(0.01f, armRaiseTime));
+            // The layer fades in at the start of the raise, so the arm leaves the body pose smoothly
+            animator.SetLayerWeight(armLayer, Mathf.Clamp01(armT * 4f));
+            animator.Play(armStateHash, armLayer, armT);
+        }
+
+        if (fingerLayer >= 0)
+        {
+            bool holding = player.CarriedItem != null || ThrowableBall.IsHeldBy(player);
+            gripT = Mathf.MoveTowards(gripT, holding ? 1f : 0f, dt / Mathf.Max(0.01f, gripTime));
+            animator.Play(fingerStateHash, fingerLayer, gripT);
+        }
+    }
+
     // Start = fixed point on the body (wrist). End = point on the palm (moves with the hand).
     private void DrawLine(float e)
     {
@@ -403,6 +497,11 @@ public class RobotArm : NetworkBehaviour
         foreach (Renderer r in hand.GetComponentsInChildren<Renderer>())
             r.shadowCastingMode = ShadowCastingMode.On;
 
+        // >>> NEW (animation): the skinned hand mesh is not under the hand bone
+        if (handRenderers != null)
+            foreach (Renderer r in handRenderers)
+                if (r != null) r.shadowCastingMode = ShadowCastingMode.On;
+
         if (line != null)
             line.shadowCastingMode = ShadowCastingMode.On;
     }
@@ -416,6 +515,7 @@ public class RobotArm : NetworkBehaviour
     {
         if (!showBallPrompt || !IsSpawned || !IsOwner || !netExtended.Value) return;
         if (FindBallUnderHand() == null) return;
+        if (ToyUIState.CanvasHud) { ToyHUD.Prompt("[E] Grab the ball with the hand"); return; }
 
         GUI.matrix = Matrix4x4.identity; // other OnGUI scripts scale the matrix
 

@@ -53,6 +53,14 @@ public class CarryableItem : NetworkBehaviour
     [Range(0.1f, 1f)]
     [SerializeField] private float carrySpeedMultiplier = 0.7f;
 
+    [Header("While Carried: physics")]
+    [Tooltip("ON: while it is carried the item is a real physical object that is pulled to the toys' hands. Walls, the bin and the toy box STOP it, it does not go through them. OFF: the old way (it floats and goes through everything)")]
+    [SerializeField] private bool solidWhileCarried = true;
+    [Tooltip("How strongly it is pulled to the hands (higher = tighter, but it can shake against a wall)")]
+    [SerializeField] private float pullStrength = 12f;
+    [Tooltip("The fastest it can move while carried (meters per second)")]
+    [SerializeField] private float maxCarrySpeed = 12f;
+
     [Header("While Carried: pose (optional)")]
     [Tooltip("ON: while it is carried, the item turns to the pose below (the hanger stands up and the hoodie hangs down). OFF: it keeps the way it lies")]
     [SerializeField] private bool useCarryRotation = false;
@@ -71,6 +79,9 @@ public class CarryableItem : NetworkBehaviour
     private readonly List<Player> carriers = new List<Player>();
     private Vector3 liftExtents; // half size of the item when it was lifted
     private Quaternion rotationBeforeLift;
+    private bool physicalLift;      // this lift is driven by physics
+    private bool gravityBeforeLift;
+    private RigidbodyConstraints constraintsBeforeLift;
 
     private Rigidbody rb;
     private Collider[] colliders;
@@ -147,6 +158,35 @@ public class CarryableItem : NetworkBehaviour
 
         // 3. Float in front of the carriers
         if (netLifted.Value) FollowCarriers();
+        else FreezeWhenResting();
+    }
+
+    // The skateboard does NOT push the frozen items, and the items do not block it: the board simply slides past them.
+    // (Toys still collide with the items normally.)
+    private void OnCollisionEnter(Collision collision)
+    {
+        if (!IsServer) return;
+        if (collision.collider.GetComponentInParent<Skateboard>() == null) return;
+
+        if (colliders == null || colliders.Length == 0) colliders = GetComponentsInChildren<Collider>();
+        foreach (Collider mine in colliders)
+            if (mine != null) Physics.IgnoreCollision(collision.collider, mine, true);
+    }
+
+    // Nobody carries it and it lies still: it becomes solid and fixed, so the toys can NOT push it around.
+    // It is free again the moment a toy lifts it (BeginLift), and falls normally when it is put down (EndLift).
+    private float restTime;
+    private void FreezeWhenResting()
+    {
+        if (rb.isKinematic || carriers.Count > 0) { restTime = 0f; return; }
+
+        restTime = rb.linearVelocity.sqrMagnitude < 0.0025f ? restTime + Time.deltaTime : 0f;
+        if (restTime < 0.5f) return;
+
+        restTime = 0f;
+        rb.linearVelocity = Vector3.zero;
+        rb.angularVelocity = Vector3.zero;
+        rb.isKinematic = true;
     }
 
     // Called by the toy's RPC (on the server). Returns true if the toy joined.
@@ -179,18 +219,38 @@ public class CarryableItem : NetworkBehaviour
 
     private void BeginLift()
     {
+        restTime = 0f;
         liftExtents = GetBounds().extents;
         rotationBeforeLift = transform.rotation;
 
         rb.linearVelocity = Vector3.zero;
         rb.angularVelocity = Vector3.zero;
-        rb.isKinematic = true;
+
+        physicalLift = solidWhileCarried && HasUsableCollider();
+        if (physicalLift)
+        {
+            gravityBeforeLift = rb.useGravity;
+            constraintsBeforeLift = rb.constraints;
+            rb.isKinematic = false;
+            rb.useGravity = false;
+            rb.constraints = RigidbodyConstraints.FreezeRotation;
+        }
+        else
+        {
+            rb.isKinematic = true;
+        }
         netLifted.Value = true;
     }
 
     private void EndLift()
     {
         netLifted.Value = false;
+        if (physicalLift)
+        {
+            rb.useGravity = gravityBeforeLift;
+            rb.constraints = constraintsBeforeLift;
+            physicalLift = false;
+        }
         rb.isKinematic = false;
         rb.linearVelocity = Vector3.zero;
         rb.angularVelocity = Vector3.zero;
@@ -200,15 +260,42 @@ public class CarryableItem : NetworkBehaviour
 
     private void FollowCarriers()
     {
-        Vector3 target = HoldPoint();
-        float t = 1f - Mathf.Exp(-followSpeed * Time.deltaTime);
-        transform.position = Vector3.Lerp(transform.position, target, t);
+        if (!physicalLift)
+        {
+            Vector3 target = HoldPoint();
+            float t = 1f - Mathf.Exp(-followSpeed * Time.deltaTime);
+            transform.position = Vector3.Lerp(transform.position, target, t);
+        }
 
         if (useCarryRotation)
         {
             Quaternion pose = Quaternion.Euler(0f, CarriersYaw(), 0f) * Quaternion.Euler(carryEulerAngles);
             transform.rotation = Quaternion.RotateTowards(transform.rotation, pose, rotateSpeed * Time.deltaTime);
         }
+    }
+
+    // Physical carry: the item is pulled to the hands with a velocity, so the physics engine stops it at solid objects
+    private void FixedUpdate()
+    {
+        if (!IsServer || !IsSpawned || !netLifted.Value || !physicalLift || rb.isKinematic) return;
+
+        Vector3 toHands = HoldPoint() - rb.position;
+        Vector3 velocity = toHands * pullStrength;
+        rb.linearVelocity = Vector3.ClampMagnitude(velocity, maxCarrySpeed);
+        rb.angularVelocity = Vector3.zero;
+    }
+
+    // An item with only concave Mesh Colliders / triggers cannot be a moving physical object
+    private bool HasUsableCollider()
+    {
+        foreach (Collider c in GetComponentsInChildren<Collider>())
+        {
+            if (c == null || c.isTrigger) continue;
+            MeshCollider mc = c as MeshCollider;
+            if (mc != null && !mc.convex) continue;
+            return true;
+        }
+        return false;
     }
 
     // The direction the carriers look (average). If they look at each other it stays as it is
@@ -254,8 +341,18 @@ public class CarryableItem : NetworkBehaviour
             }
             else
             {
-                // In front of the toy (in the direction it looks), a bit higher than its body center
-                anchor = p.transform.position + forward * (holdDistance + halfSizeAhead) + Vector3.up * liftHeight;
+                CarryController cc = p.GetComponent<CarryController>();
+                if (cc != null && cc.GrabPoint != null)
+                {
+                    // The toy has a grab point (hand, mouth...): the item is held there
+                    anchor = cc.GrabPoint.position;
+                    if (cc.GrabPointAtItemEdge) anchor += forward * halfSizeAhead;
+                }
+                else
+                {
+                    // In front of the toy (in the direction it looks), a bit higher than its body center
+                    anchor = p.transform.position + forward * (holdDistance + halfSizeAhead) + Vector3.up * liftHeight;
+                }
             }
 
             sum += anchor;

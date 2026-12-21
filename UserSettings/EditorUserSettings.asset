@@ -6,34 +6,34 @@ EditorUserSettings:
   serializedVersion: 4
   m_ConfigSettings:
     RecentlyUsedSceneGuid-0:
-      value: 00530c5700050c595b5f092314770d4114151b292e7f7e607f714b67b3b6606b
+      value: 07550c5353560b085c585a2614215c441216407b757e23647f704467b4b8626e
       flags: 0
     RecentlyUsedSceneGuid-1:
-      value: 570900515d535d5f585c5e244975064443154079757e20637a7f4f6abbe46739
+      value: 0707510357500b5e59585e2440725d444116192c7c7d7661787d4532b3b1626a
       flags: 0
     RecentlyUsedSceneGuid-2:
-      value: 57540d0757570f030c58092045265944454f1a7a7e787131752b1e6ab5b6673d
-      flags: 0
-    RecentlyUsedSceneGuid-3:
-      value: 5b53045155565c0f5f0b5e77427a5d44434f417e2a2d20657970496bb5b2666a
-      flags: 0
-    RecentlyUsedSceneGuid-4:
-      value: 05545055040259025e080a20147b5d4442154a7c292b75357b2a4a62b0b06d68
-      flags: 0
-    RecentlyUsedSceneGuid-5:
-      value: 55050357010c5c5d0b5c0e23457a5b4446164a29747971692e2b1f6ae1b06560
-      flags: 0
-    RecentlyUsedSceneGuid-6:
-      value: 55555256540c510b0e5f092014270644474f4e79752a27367c281f37e3b56369
-      flags: 0
-    RecentlyUsedSceneGuid-7:
-      value: 5001565452025e0f5b0b5f2448260f444e1619732a7b7162742c4837b6b06760
-      flags: 0
-    RecentlyUsedSceneGuid-8:
       value: 5a08575f5207595a0f5d59741173094444164f7d7d2a23317c7a4465bbe1646d
       flags: 0
-    RecentlyUsedSceneGuid-9:
+    RecentlyUsedSceneGuid-3:
+      value: 0554045104075a0e585a0a7248265d444315417e2a7a2736787b1930b3e1366d
+      flags: 0
+    RecentlyUsedSceneGuid-4:
+      value: 5001565452025e0f5b0b5f2448260f444e1619732a7b7162742c4837b6b06760
+      flags: 0
+    RecentlyUsedSceneGuid-5:
+      value: 025203575c00515e0b0f5e2449730f44144e492f757e70362c784b63b4b0636e
+      flags: 0
+    RecentlyUsedSceneGuid-6:
       value: 5309040504005c085b5c5f2643760e44154e197a792c773529704c66e0b9656f
+      flags: 0
+    RecentlyUsedSceneGuid-7:
+      value: 0252560400055d5f5d0c0e7543275b4447154d727d7e70327a2d1932bbb3606b
+      flags: 0
+    RecentlyUsedSceneGuid-8:
+      value: 05545055040259025e080a20147b5d4442154a7c292b75357b2a4a62b0b06d68
+      flags: 0
+    RecentlyUsedSceneGuid-9:
+      value: 55555256540c510b0e5f092014270644474f4e79752a27367c281f37e3b56369
       flags: 0
     lightmappingBakingProfile:
       value: 51

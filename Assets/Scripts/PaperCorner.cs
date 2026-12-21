@@ -27,6 +27,8 @@ public class PaperCorner : NetworkBehaviour
     [Header("Holding")]
     [Tooltip("The toy must stay within this distance (flat) from the point, or it lets go")]
     [SerializeField] private float holdRange = 3f;
+    [Tooltip("The Interact Range of a normal toy. A toy with a longer reach (the Giraffe) holds from farther: Hold Range x (its Interact Range / this)")]
+    [SerializeField] private float normalInteractRange = 2f;
 
     [Header("Look")]
     [Tooltip("The part that changes color. Empty = the first Renderer on this object")]
@@ -76,6 +78,13 @@ public class PaperCorner : NetworkBehaviour
         return p.IsPlayingDead() || p.IsCaught() || p.IsCarried() || p.IsDeadSpectator() || p.IsThrownOutside();
     }
 
+    // The hold range of this toy: bigger toys (a longer Interact Range) may stand farther from the point
+    private float RangeFor(Player p)
+    {
+        float scale = p != null && normalInteractRange > 0.01f ? Mathf.Max(1f, p.InteractRange / normalInteractRange) : 1f;
+        return holdRange * scale;
+    }
+
     private float FlatDistanceTo(Vector3 position)
     {
         Vector3 d = position - transform.position;
@@ -88,7 +97,13 @@ public class PaperCorner : NetworkBehaviour
     // Called by Player.InteractRpc on the SERVER when a toy clicks on this point (left mouse button)
     private void OnInteract(Player player)
     {
-        if (!IsServer || !IsSpawned || player == null) return;
+        if (player == null) return;
+        if (!IsServer) return;
+        if (!IsSpawned)
+        {
+            Debug.LogWarning($"PaperCorner '{name}': it was clicked but it is NOT SPAWNED (its NetworkObject is missing or did not spawn), so it can not be held");
+            return;
+        }
 
         // The toy that holds it clicks again: let go
         if (netHolderId.Value == player.NetworkObjectId)
@@ -98,15 +113,23 @@ public class PaperCorner : NetworkBehaviour
         }
 
         // Somebody else holds it
-        if (IsHeld) return;
+        if (IsHeld) { Debug.Log($"PaperCorner '{name}': already held by another toy"); return; }
 
         // Rules
-        if (IsToyBusy(player)) return;
-        if (FlatDistanceTo(player.transform.position) > holdRange) return;
+        if (IsToyBusy(player)) { Debug.Log($"PaperCorner '{name}': the toy is busy (dead / caught / carried)"); return; }
+        if (FlatDistanceTo(player.transform.position) > RangeFor(player))
+        {
+            Debug.Log($"PaperCorner '{name}': the toy is too far ({FlatDistanceTo(player.transform.position):F2} m, Hold Range {RangeFor(player):F2} m)");
+            return;
+        }
 
         // A toy holds only ONE point at a time (it has one hand)
         foreach (PaperCorner other in All)
-            if (other != null && other != this && other.netHolderId.Value == player.NetworkObjectId) return;
+            if (other != null && other != this && other.netHolderId.Value == player.NetworkObjectId)
+            {
+                Debug.Log($"PaperCorner '{name}': this toy already holds '{other.name}'");
+                return;
+            }
 
         netHolderId.Value = player.NetworkObjectId;
         Debug.Log($"PaperCorner '{name}': the {player.CharacterType} holds it");
@@ -139,7 +162,7 @@ public class PaperCorner : NetworkBehaviour
 
         Player holder = ResolvePlayer(netHolderId.Value);
         if (holder == null || !holder.IsSpawned || IsToyBusy(holder)
-            || FlatDistanceTo(holder.transform.position) > holdRange)
+            || FlatDistanceTo(holder.transform.position) > RangeFor(holder))
         {
             ServerRelease();
         }

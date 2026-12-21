@@ -25,8 +25,17 @@ public class AlarmClock : MonoBehaviour
     private void OnInteract(Player interactor)
     {
         GameClock clock = GameClock.Instance;
-        if (clock != null && clock.IsServer)
-            clock.ServerSetAlarm();
+        if (clock == null) { Debug.LogWarning("AlarmClock: there is no GameClock in this scene."); return; }
+        if (!clock.IsServer) return;
+
+        if (clock.State != ClockState.Running)
+        {
+            Debug.LogWarning($"AlarmClock: the alarm cannot be set now, the clock state is {clock.State} (it starts when enough players have joined, see Players Needed To Start on the GameClock).");
+            return;
+        }
+        if (clock.AlarmSet) { Debug.Log("AlarmClock: the alarm is already set."); return; }
+
+        clock.ServerSetAlarm();
     }
 
     // Everybody (not only the host) hears the audio cue, because the alarm state is synced
@@ -39,7 +48,7 @@ public class AlarmClock : MonoBehaviour
 
         // The first check only remembers the current state (so a player joining late doesn't hear the cue)
         if (initialized && isSet && !wasSet && alarmSetClip != null)
-            AudioSource.PlayClipAtPoint(alarmSetClip, transform.position, volume);
+            GameAudio.PlayAt(alarmSetClip, transform.position, volume);
 
         wasSet = isSet;
         initialized = true;

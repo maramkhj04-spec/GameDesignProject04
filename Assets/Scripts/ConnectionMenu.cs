@@ -38,6 +38,29 @@ public class ConnectionMenu : MonoBehaviour
     private bool ready;
     private bool busy;
 
+    // For the Canvas main menu (MainMenuUI)
+    public string Status => status;
+    public bool IsReady => ready;
+    public bool IsBusy => busy;
+    // The player came back to the main menu: leave the old session and clear the old message
+    public void ResetToMenu()
+    {
+        if (busy) return;
+        ISession old = session;
+        session = null;
+        CurrentSession = null;
+        CurrentJoinCode = "";
+        if (old != null)
+        {
+            try { _ = old.LeaveAsync(); }
+            catch (Exception e) { Debug.LogException(e); }
+        }
+        if (ready) status = "Ready. Host a game, or join with a code.";
+    }
+
+    public string JoinCodeInput { get => joinCode; set => joinCode = value ?? ""; }
+    public string LanAddressInput { get => lanAddress; set => lanAddress = value ?? ""; }
+
     private async void Start()
     {
         Debug.Log("[ConnectionMenu] Start running on " + (Application.isEditor ? "editor" : "build"));
@@ -64,7 +87,7 @@ public class ConnectionMenu : MonoBehaviour
         }
     }
 
-    private async void HostGame()
+    public async void HostGame()
     {
         if (busy || !ready) return;
         if (!HasNetworkManager()) return;
@@ -124,7 +147,7 @@ public class ConnectionMenu : MonoBehaviour
     // when the online Host fails. Same computer (Multiplayer Play Mode): the client uses 127.0.0.1.
     // Two computers on the same network: the client types the host's IPv4 address (ipconfig).
     // ---------------------------------------------------------------------------------------------
-    private void HostLan()
+    public void HostLan()
     {
         if (busy || !HasNetworkManager()) return;
 
@@ -151,7 +174,7 @@ public class ConnectionMenu : MonoBehaviour
         GoToLobby();
     }
 
-    private void JoinLan()
+    public void JoinLan()
     {
         if (busy || !HasNetworkManager()) return;
 
@@ -179,7 +202,7 @@ public class ConnectionMenu : MonoBehaviour
         status = "Connecting to " + address + "... (the host's lobby opens by itself)";
     }
 
-    private async void JoinGame()
+    public async void JoinGame()
     {
         if (busy || !ready) return;
         string code = joinCode.Trim().ToUpperInvariant();
@@ -229,6 +252,8 @@ public class ConnectionMenu : MonoBehaviour
 
     private void OnGUI()
     {
+        if (ToyUIState.CanvasMenu) return; // the Canvas main menu is on
+        if (SceneManager.GetActiveScene().name != "MainMenu") return; // the old box is only for the main menu scene
         GUI.matrix = Matrix4x4.Scale(Vector3.one * 1.5f); // bigger, easier to read
         GUILayout.BeginArea(new Rect(15, 15, 320, 420), GUI.skin.box);
 

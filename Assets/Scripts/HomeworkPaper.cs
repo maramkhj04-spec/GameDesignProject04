@@ -50,17 +50,12 @@ public class HomeworkPaper : NetworkBehaviour
     [Range(0f, 1f)]
     [SerializeField] private float volume = 1f;
 
-    [Header("Testing")]
-    [Tooltip("ON: a small text shows what is missing (hold points, pen, tip). Turn it off when everything works")]
-    [SerializeField] private bool showTestHud = true;
-
     private readonly NetworkVariable<bool> netDone = new NetworkVariable<bool>(false);
 
     private float pollTimer;
     private Color normalColor = Color.white;
     private bool lookApplied;
     private bool shownDone;
-    private GUIStyle hudStyle;
 
     public bool IsDone => netDone.Value;
 
@@ -164,7 +159,7 @@ public class HomeworkPaper : NetworkBehaviour
     private void DoneRpc()
     {
         if (completedClip != null && writeArea != null)
-            AudioSource.PlayClipAtPoint(completedClip, writeArea.transform.position, volume);
+            GameAudio.PlayAt(completedClip, writeArea.transform.position, volume);
     }
 
     // Every machine: the sheet turns green when the homework is done
@@ -180,34 +175,4 @@ public class HomeworkPaper : NetworkBehaviour
         sheetRenderer.material.color = done ? doneColor : normalColor;
     }
 
-    #region Test HUD
-
-    private void OnGUI()
-    {
-        if (!showTestHud || !IsSpawned) return;
-
-        GUI.matrix = Matrix4x4.identity; // other OnGUI scripts scale the matrix
-
-        if (hudStyle == null)
-        {
-            hudStyle = new GUIStyle(GUI.skin.label) { fontSize = 16, fontStyle = FontStyle.Bold };
-        }
-
-        string text = netDone.Value
-            ? "HOMEWORK: DONE"
-            : "HOMEWORK (test)\n" +
-              $"Hold points: {HeldPointsCount()} / {HeldPointsRequired()}\n" +
-              $"Pen carried: {(pen != null && pen.IsLifted)}\n" +
-              $"Pen tip on the paper: {PenTouchesPaper()}";
-
-        Rect r = new Rect(20f, 150f, 380f, 110f);
-
-        GUI.color = Color.black; // simple shadow so the text is readable
-        GUI.Label(new Rect(r.x + 1f, r.y + 1f, r.width, r.height), text, hudStyle);
-        GUI.color = netDone.Value ? new Color(0.55f, 1f, 0.6f) : Color.white;
-        GUI.Label(r, text, hudStyle);
-        GUI.color = Color.white;
-    }
-
-    #endregion
 }

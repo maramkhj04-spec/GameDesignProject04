@@ -10,6 +10,7 @@ using UnityEngine;
 ///
 /// Put this on the Bunny prefab (next to Player). It runs only on the Bunny's own client,
 /// so there is no network code: Mother and toys already sync their positions and states.
+/// Day 3: it also hears the LOST HAMSTER from far away (the screen shakes more the closer it is).
 /// Cats need the Unity tag "Cat" (Edit > Project Settings > Tags and Layers).
 /// </summary>
 public class BunnyHearing : NetworkBehaviour
@@ -30,6 +31,11 @@ public class BunnyHearing : NetworkBehaviour
     [SerializeField] private float toyRange = 8f;
     [SerializeField] private float toyShake = 0.03f;
     [SerializeField] private float toyRunSpeed = 7f;             // Speed that counts as "loud"
+
+    [Header("Lost hamster (Day 3 side quest)")]
+    [Tooltip("The Bunny hears the lost hamster from this far (meters). Much farther than the other toys can hear it")]
+    [SerializeField] private float hamsterRange = 22f;
+    [SerializeField] private float hamsterShake = 0.05f;
 
     [Header("Shake feel")]
     [SerializeField] private float shakeFrequency = 25f;
@@ -111,7 +117,7 @@ public class BunnyHearing : NetworkBehaviour
                 float strength = k * k * motherShake;   // grows fast when she is close
 
                 MotherAI.MotherState s = mother.CurrentState;
-                if (s == MotherAI.MotherState.Alerted || s == MotherAI.MotherState.Grabbing || s == MotherAI.MotherState.Carrying)
+                if (s == MotherAI.MotherState.Alerted || s == MotherAI.MotherState.Grabbing || s == MotherAI.MotherState.PickingUp || s == MotherAI.MotherState.Carrying)
                     strength *= motherCatchMultiplier;
 
                 target = Mathf.Max(target, strength);
@@ -125,6 +131,15 @@ public class BunnyHearing : NetworkBehaviour
             float d = Vector3.Distance(me, cat.transform.position);
             if (d < catRange)
                 target = Mathf.Max(target, (1f - d / catRange) * catShake);
+        }
+
+        // The lost hamster (only while it is lost): the closer, the stronger
+        LostHamster hamster = LostHamster.Current;
+        if (hamster != null && hamster.IsSpawned && hamster.IsLost)
+        {
+            float d = Vector3.Distance(me, hamster.transform.position);
+            if (d < hamsterRange)
+                target = Mathf.Max(target, (1f - d / hamsterRange) * hamsterShake);
         }
 
         // Other toys (speed is estimated from how much they moved this frame)

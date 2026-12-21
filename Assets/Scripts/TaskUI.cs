@@ -43,6 +43,17 @@ public class TaskUI : MonoBehaviour
 
     private readonly List<Toast> toasts = new List<Toast>();
     private bool journalOpen;
+
+    // The Canvas diary (DiaryUI) reads this
+    public static bool JournalOpen { get; private set; }
+    private static TaskUI instance;
+
+    // The Back button of the Canvas diary
+    public static void CloseJournal()
+    {
+        if (instance != null) instance.journalOpen = false;
+        JournalOpen = false;
+    }
     private float scroll;
 
     private GUIStyle headerStyle, titleStyle, diaryStyle, stepStyle, hintStyle, smallStyle, toastStyle, resultStyle, markerStyle;
@@ -51,6 +62,7 @@ public class TaskUI : MonoBehaviour
 
     private void OnEnable()
     {
+        instance = this;
         TaskManager.NotificationReceived += OnNotification;
         TaskManager.JournalOpenRequested += OnJournalOpenRequested;
     }
@@ -78,7 +90,7 @@ public class TaskUI : MonoBehaviour
     private void PlayClip(AudioClip clip)
     {
         Camera cam = ViewCamera();
-        if (clip != null && cam != null) AudioSource.PlayClipAtPoint(clip, cam.transform.position, 1f);
+        if (clip != null && cam != null) GameAudio.PlayAt(clip, cam.transform.position, 1f);
     }
 
     // The camera that is drawing the game for this player
@@ -111,6 +123,8 @@ public class TaskUI : MonoBehaviour
             scroll -= Mouse.current.scroll.ReadValue().y * 0.4f;
 
         toasts.RemoveAll(t => Time.unscaledTime - t.time > 5f);
+
+        JournalOpen = journalOpen && tm.IsSpawned;
     }
 
     #region Drawing
@@ -121,6 +135,13 @@ public class TaskUI : MonoBehaviour
         if (tm == null || !tm.IsSpawned) return;
 
         EnsureStyles();
+
+        // The Canvas UI draws the journal, the messages and the result. Only the world markers stay here
+        if (ToyUIState.CanvasHud)
+        {
+            if (Event.current.type == EventType.Repaint) DrawWorldMarkers(tm);
+            return;
+        }
 
         // Work in a 720p-like space so everything scales with the window
         float s = Mathf.Max(0.75f, Screen.height / 720f);
@@ -144,7 +165,9 @@ public class TaskUI : MonoBehaviour
     private void DrawTracker(TaskManager tm)
     {
         float width = 360f;
-        float height = 34f + tm.TaskCount * 46f;
+        int visibleTasks = 0;
+        for (int v = 0; v < tm.TaskCount; v++) if (!tm.IsTaskHidden(v)) visibleTasks++;
+        float height = 34f + visibleTasks * 46f;
         Rect panel = new Rect(12f, 12f, width, height);
         Fill(panel, new Color(0f, 0f, 0f, 0.5f));
 
@@ -153,6 +176,7 @@ public class TaskUI : MonoBehaviour
         float y = panel.y + 30f;
         for (int t = 0; t < tm.TaskCount; t++)
         {
+            if (tm.IsTaskHidden(t)) continue; // a furniture task that is done is not shown
             TaskDef task = tm.GetTask(t);
             bool done = tm.IsTaskDone(t);
 
@@ -246,6 +270,7 @@ public class TaskUI : MonoBehaviour
 
         for (int t = 0; t < tm.TaskCount; t++)
         {
+            if (tm.IsTaskHidden(t)) continue; // a furniture task that is done is not shown
             TaskDef task = tm.GetTask(t);
             bool taskDone = tm.IsTaskDone(t);
 

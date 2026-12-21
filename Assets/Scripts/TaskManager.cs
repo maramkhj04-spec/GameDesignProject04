@@ -41,9 +41,17 @@ public class TaskDef
     [Range(0.05f, 1f)] public float rewardSlowFactor = 0.5f;
     [Tooltip("Reward: how long the slow clock lasts (real seconds)")]
     [Min(1f)] public float rewardSlowSeconds = 60f;
+
+    // >>> NEW (furniture): a task that is written in the journal only while the furniture is out of its place
+    [Header("Furniture task (optional)")]
+    [Tooltip("ON: the task starts DONE and is hidden in the journal. FurnitureHome makes it 'not done' when the furniture is moved away (the task appears in the journal) and 'done' again when it is put back (it disappears). If it is not done when the alarm rings, the day fails")]
+    public bool startsDoneAndHidden = false;
 }
 
 public enum DayResult { None = 0, Success = 1, Failed = 2 }
+
+// Why the day failed (shown on the fail screen)
+public enum FailReason { None = 0, TimeUp = 1, AllThrownOut = 2, AllKilled = 3, AlarmNotSet = 4 }
 
 /// <summary>
 /// The tasks of the day (GDD: the task list in the girl's diary). Server-authoritative, synced to everybody.
@@ -81,6 +89,11 @@ public class TaskManager : NetworkBehaviour
         "If Mom finds it with a note on it, she will bring it to me. And that's not all: " +
         "my favorite toy is stuck in the attic, and I think my hamster is hungry. Please help me!";
 
+    private const string Day3Intro =
+        "Dear Diary,\nMy birthday is almost here and I'm at school until 3:00 PM! " +
+        "Mom keeps forgetting the date, I know EXACTLY which present I want, and my school report arrives today... " +
+        "Please help me fix all of it before I come home. Oh, and my hamster escaped!";
+
     [Header("The girl's diary")]
     [SerializeField] private string dayTitle = "Day 1";
     [TextArea(3, 8)]
@@ -107,6 +120,9 @@ public class TaskManager : NetworkBehaviour
     // Shared state (the server writes)
     private readonly NetworkVariable<bool> netJournalUnlocked = new NetworkVariable<bool>(false);
     private readonly NetworkVariable<int> netResult = new NetworkVariable<int>(0);
+    private readonly NetworkVariable<int> netFailReason = new NetworkVariable<int>(0);
+    private float downTimer; // server: how long all the toys have been out of the game
+    private float nextDownCheck;
 
     // Progress of every step, in one flat array (server changes it, clients receive it)
     private int[] progress = new int[0];
@@ -128,6 +144,7 @@ public class TaskManager : NetworkBehaviour
     public string DiaryIntro => diaryIntro;
     public bool JournalUnlocked => netJournalUnlocked.Value;
     public DayResult Result => (DayResult)netResult.Value;
+    public FailReason Reason => (FailReason)netFailReason.Value;
 
     public int TaskCount => tasks.Count;
     public TaskDef GetTask(int t) => tasks[t];
@@ -222,7 +239,7 @@ public class TaskManager : NetworkBehaviour
         {
             int n = 0;
             for (int t = 0; t < tasks.Count; t++)
-                if (!tasks[t].isExtraTask) n++;
+                if (!tasks[t].isExtraTask && !IsTaskHidden(t)) n++;
             return n;
         }
     }
@@ -233,12 +250,15 @@ public class TaskManager : NetworkBehaviour
         {
             int n = 0;
             for (int t = 0; t < tasks.Count; t++)
-                if (!tasks[t].isExtraTask && IsTaskDone(t)) n++;
+                if (!tasks[t].isExtraTask && !IsTaskHidden(t) && IsTaskDone(t)) n++;
             return n;
         }
     }
 
     public bool IsStepHidden(int t, int s) => tasks[t].steps[s].hiddenInJournal;
+
+    // >>> NEW (furniture): a furniture task that is done is not shown (journal, tracker) and not counted
+    public bool IsTaskHidden(int t) => tasks[t].startsDoneAndHidden && IsTaskDone(t);
 
     // The first step that is not done yet AND is written in the journal (-1 = none)
     public int ActiveVisibleStep(int t)
@@ -305,6 +325,21 @@ public class TaskManager : NetworkBehaviour
                 i++;
             }
         }
+
+        ApplyStartProgress();
+    }
+
+    // >>> NEW (furniture): every step starts at 0, except the steps of furniture tasks, which start DONE
+    private void ApplyStartProgress()
+    {
+        for (int t = 0; t < tasks.Count; t++)
+        {
+            for (int s = 0; s < tasks[t].steps.Count; s++)
+            {
+                int flat = taskOffset[t] + s;
+                progress[flat] = tasks[t].startsDoneAndHidden ? stepRequired[flat] : 0;
+            }
+        }
     }
 
     public override void OnNetworkSpawn()
@@ -316,8 +351,10 @@ public class TaskManager : NetworkBehaviour
         {
             netJournalUnlocked.Value = journalStartsUnlocked;
             netResult.Value = 0;
+            netFailReason.Value = 0;
 
             GameClock.AlarmRangOnServer += OnAlarmRang;
+            GameClock.AlarmMissedOnServer += OnAlarmMissed;
             NetworkManager.OnClientConnectedCallback += OnClientConnected;
             BroadcastProgress();
 
@@ -333,6 +370,7 @@ public class TaskManager : NetworkBehaviour
     public override void OnNetworkDespawn()
     {
         GameClock.AlarmRangOnServer -= OnAlarmRang;
+        GameClock.AlarmMissedOnServer -= OnAlarmMissed;
         if (IsServer && NetworkManager != null) NetworkManager.OnClientConnectedCallback -= OnClientConnected;
         if (Instance == this) Instance = null;
         base.OnNetworkDespawn();
@@ -370,6 +408,39 @@ public class TaskManager : NetworkBehaviour
 
         // Every NORMAL task is done, even before the alarm rings: the day is complete right now
         if (AllTasksDone) ServerCompleteDay();
+    }
+
+    /// <summary>
+    /// SERVER (>>> NEW, furniture). Sets a step to "done" or "not done" (used by FurnitureHome:
+    /// moved away = not done, put back = done). When the last open task becomes done, the day is complete.
+    /// </summary>
+    public void ServerSetStepDone(string stepId, bool done)
+    {
+        if (!IsServer || !IsSpawned) return;
+        if (netResult.Value != 0) return; // the day is over
+
+        if (!TryFindStep(stepId, out int i))
+        {
+            Debug.LogError($"TaskManager: there is no step called '{stepId}'. The valid step ids are: {StepIdsText()}");
+            return;
+        }
+
+        int target = done ? stepRequired[i] : 0;
+        if (progress[i] == target) return;
+
+        progress[i] = target;
+        BroadcastProgress();
+
+        FindStep(i, out int t, out int s);
+        if (done)
+        {
+            NotifyRpc($"Done: {tasks[t].steps[s].text}", true);
+            if (AllTasksDone) ServerCompleteDay();
+        }
+        else
+        {
+            NotifyRpc($"New task: {tasks[t].steps[s].text}", false);
+        }
     }
 
     // >>> NEW (item 5): the time reward of an extra task. It can be given ONCE per completion:
@@ -444,19 +515,31 @@ public class TaskManager : NetworkBehaviour
     {
         if (!IsServer) return;
 
-        for (int i = 0; i < progress.Length; i++) progress[i] = 0;
+        ApplyStartProgress(); // (furniture tasks start done again)
         BroadcastProgress();
 
         TaskItem.ServerResetAll();
+        FurnitureHome.ServerResetAll();  // >>> NEW: chairs, sofas and stools go back to their places
         DeliveryZone.ServerResetAll();
         AtticHatch.ServerResetAll();
-
+        CalendarMark.ServerResetAll();   // Day 3: the calendar is clean again
+        LostHamster.ServerResetAll();    // Day 3: the hamster hides in a new place
+        LostToyFollower.ServerResetAll(); // Day 2: the lost toy goes back to the attic and sleeps again
+        MailDelivery.ServerResetAll();   // Day 3: the envelope hides until 10:00 again (must run AFTER TaskItem.ServerResetAll)
+        // Everybody is alive again with full health (a dead toy comes back too)
+        foreach (Player p in FindObjectsByType<Player>(FindObjectsSortMode.None))
+        {
+            if (p.IsDeadSpectator()) p.ServerRevive(1f);
+            else if (p.Health != null) p.Health.ServerResetHealth();
+        }
         // >>> NEW (item 5): a new attempt: the extra rewards can be earned again (the clock itself restarts in GameClock)
         rewardedTasks.Clear();
         slowEndTime = 0f;
         slowFactorNow = 1f;
 
         netResult.Value = 0;
+        netFailReason.Value = 0;
+        downTimer = 0f;
         resultTimer = 0f;
     }
 
@@ -514,13 +597,66 @@ public class TaskManager : NetworkBehaviour
             return;
         }
 
+        ServerFailDay(FailReason.TimeUp);
+    }
+
+    // The time ended and the alarm was never set
+    private void OnAlarmMissed()
+    {
+        if (!IsServer || !IsSpawned || netResult.Value != 0) return;
+
+        if (AllTasksDone)
+        {
+            ServerCompleteDay();
+            return;
+        }
+
+        ServerFailDay(FailReason.AlarmNotSet);
+    }
+
+    // The day failed for a reason (the fail screen shows it)
+    private void ServerFailDay(FailReason reason)
+    {
+        if (!IsServer || !IsSpawned || netResult.Value != 0) return;
+
+        netFailReason.Value = (int)reason;
         netResult.Value = (int)DayResult.Failed;
         resultTimer = resultSeconds;
-        NotifyRpc($"The alarm rang and the room is not ready ({CompletedRequiredTasks}/{RequiredTaskCount} tasks done).", false);
+        NotifyRpc($"The day failed ({CompletedRequiredTasks}/{RequiredTaskCount} tasks done).", false);
+    }
+
+    // Every toy is out of the game (thrown outside or knocked down by the cat) for a moment: the day fails
+    private void ServerCheckPlayersDown()
+    {
+        if (netResult.Value != 0) { downTimer = 0f; return; }
+        if (Time.time < nextDownCheck) return;
+        nextDownCheck = Time.time + 0.25f;
+
+        GameClock clock = GameClock.Instance;
+        if (clock == null || clock.State != ClockState.Running) { downTimer = 0f; return; }
+
+        int total = 0, thrown = 0, dead = 0;
+        foreach (var client in NetworkManager.ConnectedClientsList)
+        {
+            if (client.PlayerObject == null) continue;
+            Player p = client.PlayerObject.GetComponent<Player>();
+            if (p == null) continue;
+            total++;
+            if (p.IsThrownOutside()) thrown++;
+            else if (p.IsDeadSpectator()) dead++;
+        }
+
+        if (total == 0 || thrown + dead < total) { downTimer = 0f; return; }
+
+        downTimer += 0.25f;
+        if (downTimer < 1f) return; // it must last a moment (no false alarm while the toys spawn)
+
+        ServerFailDay(dead >= thrown ? FailReason.AllKilled : FailReason.AllThrownOut);
     }
 
     private void Update()
     {
+        if (IsServer && IsSpawned) ServerCheckPlayersDown();
         if (!IsServer || !IsSpawned || resultTimer <= 0f) return;
 
         resultTimer -= Time.deltaTime;
@@ -687,6 +823,21 @@ public class TaskManager : NetworkBehaviour
         diaryIntro = Day2Intro;
         tasks = BuildDay2Defaults();
         MarkEdited("Day 2");
+    }
+
+    [ContextMenu("Fill with the Day 3 tasks (replaces the list)")]
+    private void FillWithDay3()
+    {
+        if (Application.isPlaying)
+        {
+            Debug.Log("TaskManager: do this when the game is NOT running.");
+            return;
+        }
+
+        dayTitle = "Day 3";
+        diaryIntro = Day3Intro;
+        tasks = BuildDay3Defaults();
+        MarkEdited("Day 3");
     }
 
     private void MarkEdited(string what)
@@ -916,6 +1067,121 @@ public class TaskManager : NetworkBehaviour
                         id = "feed", required = 3,
                         text = "Give the hamster 3 portions of food",
                         hint = "Carry the food to the cage in the living room and drop it over the cage (E). The wrong food makes him squeak angrily, and Mom may hear it!"
+                    }
+                }
+            }
+        };
+    }
+
+    // The tasks of Day 3. The step ids must match the Step Id of the scripts:
+    //   penFound       : the pen's TaskItem (Step On First Grab)
+    //   penKitchen     : the DeliveryZone on the kitchen counter (Accepted Item Id = pen, Mode = CountOnly)
+    //   mark           : CalendarMark (the Fairy flies up with the pen and marks the date)
+    //   magazineFound  : the RIGHT magazine's TaskItem (Step On First Grab)
+    //   magazineTable  : the DeliveryZone of the living room table (Accepted Item Id = magazine)
+    //   envelopeTaken  : the envelope's TaskItem (Step On First Grab). MailDelivery makes it arrive at 10:00
+    //   envelopeHidden : the DeliveryZone under the bed (Accepted Item Id = envelope)
+    //   hamsterFound   : the hamster's TaskItem (Step On First Grab). LostHamster hides it
+    //   hamsterBack    : the DeliveryZone of the hamster cage (Accepted Item Id = hamster)
+    // The hamster task is an EXTRA task (optional): when it is done the clock slows down.
+    private static List<TaskDef> BuildDay3Defaults()
+    {
+        return new List<TaskDef>
+        {
+            new TaskDef
+            {
+                id = "birthday",
+                title = "Remind Mom about my birthday",
+                diaryText = "Mom keeps forgetting that my birthday is coming! The calendar in the kitchen has no mark on it at all. Find a pen in my room, take it to the kitchen, and mark my birthday on the calendar. It hangs very high, only somebody who can fly will reach it. And be careful: the Cat and Mom walk around the house!",
+                revealStepsOneByOne = true,
+                steps = new List<TaskStepDef>
+                {
+                    new TaskStepDef
+                    {
+                        id = "penFound", required = 1,
+                        text = "Find a pen in my room",
+                        hint = "Look around my room. Any toy can carry a pen: stand next to it and press E."
+                    },
+                    new TaskStepDef
+                    {
+                        id = "penKitchen", required = 1,
+                        text = "Carry the pen to the kitchen and put it on the counter",
+                        hint = "Walk carefully: if Mom or the Cat looks at you, play dead (Q). The counter is high: climb on the Giraffe (C), then drop the pen on the counter (E)."
+                    },
+                    new TaskStepDef
+                    {
+                        id = "mark", required = 1,
+                        text = "Mark my birthday on the calendar",
+                        hint = "Only the Fairy can reach it: she picks the pen up (E), flies up (F) and holds the pen on my birthday for a moment."
+                    }
+                }
+            },
+            new TaskDef
+            {
+                id = "gift",
+                title = "Find my perfect gift",
+                diaryText = "I saw my PERFECT birthday present in a magazine: a purple bicycle! If Mom sees that page, maybe she will finally buy it for me. Find the magazine with the bicycle on its cover and leave it on the living room table, right in front of Mom. But Mom must not see you moving around, and my other magazines are NOT the right one!",
+                revealStepsOneByOne = true,
+                steps = new List<TaskStepDef>
+                {
+                    new TaskStepDef
+                    {
+                        id = "magazineFound", required = 1,
+                        text = "Find the magazine with the bicycle on its cover",
+                        hint = "The magazines are heavy: 2 toys must carry each one (E together). Compare the covers!"
+                    },
+                    new TaskStepDef
+                    {
+                        id = "magazineTable", required = 1,
+                        text = "Put the magazine on the living room table",
+                        hint = "Carry it past the Cat and Mom without being seen. If one of them looks at you, play dead (Q). The wrong magazine goes back to where it was."
+                    }
+                }
+            },
+            new TaskDef
+            {
+                id = "report",
+                title = "Hide my school report",
+                diaryText = "My school report arrives at 10:00 AM today, and my grades are... not great. If Mom reads it, there will be NO birthday present! The envelope drops at the front door. Please pick it up as soon as it arrives and hide it under my bed.",
+                revealStepsOneByOne = true,
+                steps = new List<TaskStepDef>
+                {
+                    new TaskStepDef
+                    {
+                        id = "envelopeTaken", required = 1,
+                        text = "Pick up the school report at the front door",
+                        hint = "It arrives at 10:00 AM, and it makes no sound: watch the clock. Any toy can carry it (E)."
+                    },
+                    new TaskStepDef
+                    {
+                        id = "envelopeHidden", required = 1,
+                        text = "Hide it under my bed",
+                        hint = "Carry it back to my room and drop it under the bed (E). Don't let Mom or the Cat see you!"
+                    }
+                }
+            },
+            new TaskDef
+            {
+                id = "hamster",
+                title = "Find my lost hamster",
+                diaryText = "OH NO! My hamster escaped from his cage and I can't find him anywhere! I can hear him squeaking somewhere in the house, but very quietly. Please find him and put him back in his cage before Mom steps on him. The Bunny has the best ears of all of you!",
+                revealStepsOneByOne = true,
+                isExtraTask = true,
+                rewardSlowFactor = 0.5f,
+                rewardSlowSeconds = 60f,
+                steps = new List<TaskStepDef>
+                {
+                    new TaskStepDef
+                    {
+                        id = "hamsterFound", required = 1,
+                        text = "Find the lost hamster",
+                        hint = "Listen for the quiet squeaks. The Bunny hears him from far away: its screen shakes more the closer he is. He hides in a different place every day."
+                    },
+                    new TaskStepDef
+                    {
+                        id = "hamsterBack", required = 1,
+                        text = "Put the hamster back in his cage",
+                        hint = "Carry him (E) to the cage in the living room and drop him inside."
                     }
                 }
             }

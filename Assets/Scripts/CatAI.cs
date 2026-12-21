@@ -246,6 +246,9 @@ public class CatAI : NetworkBehaviour
         base.OnNetworkSpawn();
         if (!All.Contains(this)) All.Add(this);
 
+        // Footsteps and idle meows (CatSounds). Files: Resources/Sounds
+        if (GetComponent<CatSounds>() == null) gameObject.AddComponent<CatSounds>();
+
         // Clients only receive the position from NetworkTransform; the AI runs on the server (host)
         if (!IsServer)
         {
@@ -1060,7 +1063,9 @@ public class CatAI : NetworkBehaviour
     private void PlaySfxRpc(byte which)
     {
         AudioClip clip = which == 0 ? alertSfx : attackSfx;
-        if (clip != null && audioSource != null) audioSource.PlayOneShot(clip);
+        if (clip == null) return;
+        if (audioSource != null) audioSource.PlayOneShot(clip);
+        else GameAudio.PlayAt(clip, transform.position); // no AudioSource on the cat: still plays (follows the Sound effects slider)
     }
 
     #endregion

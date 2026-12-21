@@ -106,7 +106,7 @@ public class KnockableProp : NetworkBehaviour
     [Rpc(SendTo.ClientsAndHost)]
     private void ImpactRpc(Vector3 position)
     {
-        if (impactClip != null) AudioSource.PlayClipAtPoint(impactClip, position, volume);
+        if (impactClip != null) GameAudio.PlayAt(impactClip, position, volume);
     }
 
     /// <summary>SERVER. Back to the starting place (when the day starts again).</summary>

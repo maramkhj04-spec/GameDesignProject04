@@ -7,6 +7,7 @@ using UnityEngine;
 /// Each prefab has its own numbers in the Inspector, so every character can be tougher or weaker.
 ///
 /// GDD 5.4: every Cat catch reduces HP. At 0 HP the toy dies and the player becomes a spectator.
+/// A dead toy can be brought back by its friends (see ReviveStation): ServerRevive.
 ///
 /// Rules of thumb (same as Player):
 ///   - Only the SERVER changes the health (NetworkVariables).
@@ -14,6 +15,7 @@ using UnityEngine;
 ///
 /// Who calls what:
 ///   Cat (server)    -> health.ServerTakeDamage(amount)           (or player.ServerTakeDamage, it forwards here)
+///   ReviveStation   -> player.ServerRevive(fraction)             (forwards here)
 ///   Day reset       -> health.ServerResetHealth()
 ///   Future healing  -> health.ServerHeal(amount)
 ///   Player / HUD    -> subscribe to HealthChanged / Died
@@ -29,6 +31,10 @@ public class PlayerHealth : NetworkBehaviour
     [SerializeField] private float damageMultiplier = 1f;
     [Tooltip("After a hit the toy cannot be hit again for this long (so one Cat catch = one hit)")]
     [SerializeField] private float invulnerabilityTime = 1.5f;
+
+    [Header("Revive")]
+    [Tooltip("After being brought back to life the toy cannot be hit for this long, so the Cat can't kill it again right away")]
+    [SerializeField] private float reviveProtectionSeconds = 3f;
 
     [Header("Regeneration (optional, 0 = off)")]
     [Tooltip("Seconds without damage before health starts coming back")]
@@ -114,10 +120,26 @@ public class PlayerHealth : NetworkBehaviour
         regenBuffer = 0f;
     }
 
+    /// <summary>
+    /// The toy comes back to life (called through Player.ServerRevive by the ReviveStation).
+    /// fraction = how much health it gets back (0.5 = half). It is protected from hits for a few seconds.
+    /// </summary>
+    public void ServerRevive(float fraction)
+    {
+        if (!IsServer || !IsSpawned) return;
+
+        netDead.Value = false;
+        netHealth.Value = Mathf.Clamp(Mathf.RoundToInt(maxHealth * fraction), 1, maxHealth);
+
+        // IsInvulnerable is true while (Time.time - lastHitTime) < invulnerabilityTime
+        lastHitTime = Time.time - invulnerabilityTime + reviveProtectionSeconds;
+        regenBuffer = 0f;
+    }
+
     private void Die()
     {
         netDead.Value = true;
-        player.ServerBecomeSpectator(); // Player owns the spectator state (see the Player changes)
+        player.ServerBecomeSpectator(); // Player owns the spectator state
     }
 
     private void Update()
@@ -156,6 +178,7 @@ public class PlayerHealth : NetworkBehaviour
 
     private void OnGUI()
     {
+        if (ToyUIState.CanvasHud) return; // the Canvas HUD is on
         if (!showHealthBar || !IsSpawned || !IsOwner) return;
 
         GUI.matrix = Matrix4x4.identity; // the connection menu scales the matrix

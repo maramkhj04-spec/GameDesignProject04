@@ -1,0 +1,629 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1102 &-8719328737416795127
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Robot_Idel_Baked
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours: []
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 0
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 0
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: -1171245173544809883, guid: 3172b4b144bd5ab46b888129e27c33bf, type: 3}
+  m_Tag: 
+  m_SpeedParameter: 
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!1102 &-7435328259249952642
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Robot_Jump_Baked
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours: []
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 0
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 0
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: -2175169373784006592, guid: 3172b4b144bd5ab46b888129e27c33bf, type: 3}
+  m_Tag: 
+  m_SpeedParameter: 
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!1107 &-6335797278069978854
+AnimatorStateMachine:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Base Layer
+  m_ChildStates:
+  - serializedVersion: 1
+    m_State: {fileID: 953895742960547593}
+    m_Position: {x: 130, y: 220, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: 2513936430942385621}
+    m_Position: {x: 300, y: 10, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: -8719328737416795127}
+    m_Position: {x: 240, y: 120, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: -7435328259249952642}
+    m_Position: {x: 416.65048, y: 122.82982, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: 5033149653539785033}
+    m_Position: {x: 426.65048, y: 132.82982, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: 5268494427252448228}
+    m_Position: {x: 436.65048, y: 142.82982, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: 4383424565618523378}
+    m_Position: {x: 446.65048, y: 152.82982, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: 6175694405482210297}
+    m_Position: {x: 456.65048, y: 162.82982, z: 0}
+  m_ChildStateMachines: []
+  m_AnyStateTransitions: []
+  m_EntryTransitions: []
+  m_StateMachineTransitions: {}
+  m_StateMachineBehaviours: []
+  m_AnyStatePosition: {x: 50, y: 20, z: 0}
+  m_EntryPosition: {x: 50, y: 120, z: 0}
+  m_ExitPosition: {x: 800, y: 120, z: 0}
+  m_ParentStateMachinePosition: {x: 800, y: 20, z: 0}
+  m_DefaultState: {fileID: -8719328737416795127}
+--- !u!1102 &-5990820330541710498
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: ArmRaise
+  m_Speed: 0
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours: []
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 0
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 0
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 6417720187134795856, guid: 3172b4b144bd5ab46b888129e27c33bf, type: 3}
+  m_Tag: 
+  m_SpeedParameter: 
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!319 &-2952329458640084606
+AvatarMask:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Robot_FingersMask
+  m_Mask: 00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+  m_Elements:
+  - m_Path: 
+    m_Weight: 0
+  - m_Path: joint20
+    m_Weight: 0
+  - m_Path: joint20/joint21
+    m_Weight: 1
+  - m_Path: joint20/joint21/joint22
+    m_Weight: 1
+  - m_Path: joint20/joint21/joint22/joint23
+    m_Weight: 1
+  - m_Path: joint20/joint21/joint22/joint23/joint24
+    m_Weight: 1
+  - m_Path: joint20/joint25
+    m_Weight: 1
+  - m_Path: joint20/joint25/joint26
+    m_Weight: 1
+  - m_Path: joint20/joint25/joint26/joint27
+    m_Weight: 1
+  - m_Path: joint20/joint25/joint26/joint27/joint28
+    m_Weight: 1
+  - m_Path: joint20/joint29
+    m_Weight: 1
+  - m_Path: joint20/joint29/joint30
+    m_Weight: 1
+  - m_Path: joint20/joint29/joint30/joint31
+    m_Weight: 1
+  - m_Path: joint20/joint29/joint30/joint31/joint32
+    m_Weight: 1
+  - m_Path: joint20/joint33
+    m_Weight: 1
+  - m_Path: joint20/joint33/joint34
+    m_Weight: 1
+  - m_Path: joint20/joint33/joint34/joint35
+    m_Weight: 1
+  - m_Path: joint20/joint33/joint34/joint35/joint36
+    m_Weight: 1
+  - m_Path: joint20/joint37
+    m_Weight: 1
+  - m_Path: joint20/joint37/joint38
+    m_Weight: 1
+  - m_Path: joint20/joint37/joint38/joint39
+    m_Weight: 1
+  - m_Path: joint20/joint37/joint38/joint39/joint40
+    m_Weight: 1
+  - m_Path: joint41
+    m_Weight: 0
+  - m_Path: joint41/joint1
+    m_Weight: 0
+  - m_Path: joint41/joint1/joint2
+    m_Weight: 0
+  - m_Path: joint41/joint1/joint2/joint3
+    m_Weight: 0
+  - m_Path: joint41/joint1/joint2/joint4
+    m_Weight: 0
+  - m_Path: joint41/joint42
+    m_Weight: 0
+  - m_Path: joint41/joint42/joint5
+    m_Weight: 0
+  - m_Path: joint41/joint42/joint5/joint6
+    m_Weight: 0
+  - m_Path: joint41/joint42/joint5/joint6/joint7
+    m_Weight: 0
+  - m_Path: joint41/joint42/joint5/joint6/joint7/joint8
+    m_Weight: 0
+  - m_Path: joint41/joint42/joint5/joint6/joint7/joint8/joint9
+    m_Weight: 0
+  - m_Path: joint41/joint42/joint5/joint6/joint7/joint8/joint9/joint10
+    m_Weight: 0
+  - m_Path: joint41/joint42/joint5/joint6/joint7/joint8/joint9/joint10/joint19
+    m_Weight: 0
+  - m_Path: joint41/joint42/joint5/joint6/joint11
+    m_Weight: 0
+  - m_Path: joint41/joint42/joint5/joint6/joint12
+    m_Weight: 0
+  - m_Path: joint41/joint42/joint5/joint6/joint12/joint13
+    m_Weight: 0
+  - m_Path: joint41/joint42/joint5/joint6/joint12/joint13/joint14
+    m_Weight: 0
+  - m_Path: joint41/joint42/joint5/joint6/joint12/joint13/joint14/joint15
+    m_Weight: 0
+  - m_Path: joint41/joint42/joint5/joint6/joint12/joint13/joint14/joint15/joint16
+    m_Weight: 0
+  - m_Path: joint41/joint42/joint5/joint6/joint12/joint13/joint14/joint15/joint16/joint17
+    m_Weight: 0
+  - m_Path: joint41/joint42/joint5/joint6/joint12/joint13/joint14/joint15/joint16/joint17/joint18
+    m_Weight: 0
+  - m_Path: Robot_Ctrl
+    m_Weight: 0
+  - m_Path: Robot_Ctrl/Body
+    m_Weight: 0
+  - m_Path: Robot_Ctrl/Body/Arm_Ctrl
+    m_Weight: 0
+  - m_Path: Robot_Ctrl/Body/Arm_Ctrl/Arm
+    m_Weight: 0
+  - m_Path: Robot_Ctrl/Body/Arm_Ctrl/Arm/Forearm
+    m_Weight: 0
+  - m_Path: Robot_Ctrl/Body/Arm_Ctrl/Arm/Forearm/Hand
+    m_Weight: 0
+  - m_Path: Robot_Ctrl/Body/Arm_Ctrl/Arm/Forearm/pasted__Hand
+    m_Weight: 0
+  - m_Path: Robot_Ctrl/Body/Arm_Ctrl.001
+    m_Weight: 0
+  - m_Path: Robot_Ctrl/Head
+    m_Weight: 0
+  - m_Path: Robot_Ctrl/LowerBody
+    m_Weight: 0
+  - m_Path: Robot_Ctrl/LowerBody/Wheels_Ctrl
+    m_Weight: 0
+--- !u!1107 &-2188223957830843860
+AnimatorStateMachine:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Arm
+  m_ChildStates:
+  - serializedVersion: 1
+    m_State: {fileID: -5990820330541710498}
+    m_Position: {x: 200, y: 0, z: 0}
+  m_ChildStateMachines: []
+  m_AnyStateTransitions: []
+  m_EntryTransitions: []
+  m_StateMachineTransitions: {}
+  m_StateMachineBehaviours: []
+  m_AnyStatePosition: {x: 50, y: 20, z: 0}
+  m_EntryPosition: {x: 50, y: 120, z: 0}
+  m_ExitPosition: {x: 800, y: 120, z: 0}
+  m_ParentStateMachinePosition: {x: 800, y: 20, z: 0}
+  m_DefaultState: {fileID: -5990820330541710498}
+--- !u!1107 &-1623836858515352662
+AnimatorStateMachine:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Fingers
+  m_ChildStates:
+  - serializedVersion: 1
+    m_State: {fileID: 6869998449964149043}
+    m_Position: {x: 200, y: 0, z: 0}
+  m_ChildStateMachines: []
+  m_AnyStateTransitions: []
+  m_EntryTransitions: []
+  m_StateMachineTransitions: {}
+  m_StateMachineBehaviours: []
+  m_AnyStatePosition: {x: 50, y: 20, z: 0}
+  m_EntryPosition: {x: 50, y: 120, z: 0}
+  m_ExitPosition: {x: 800, y: 120, z: 0}
+  m_ParentStateMachinePosition: {x: 800, y: 20, z: 0}
+  m_DefaultState: {fileID: 6869998449964149043}
+--- !u!91 &9100000
+AnimatorController:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Robot
+  serializedVersion: 5
+  m_AnimatorParameters: []
+  m_AnimatorLayers:
+  - serializedVersion: 5
+    m_Name: Base Layer
+    m_StateMachine: {fileID: -6335797278069978854}
+    m_Mask: {fileID: 0}
+    m_Motions: []
+    m_Behaviours: []
+    m_BlendingMode: 0
+    m_SyncedLayerIndex: -1
+    m_DefaultWeight: 0
+    m_IKPass: 0
+    m_SyncedLayerAffectsTiming: 0
+    m_Controller: {fileID: 9100000}
+  - serializedVersion: 5
+    m_Name: Arm
+    m_StateMachine: {fileID: -2188223957830843860}
+    m_Mask: {fileID: 2452144072472008735}
+    m_Motions: []
+    m_Behaviours: []
+    m_BlendingMode: 0
+    m_SyncedLayerIndex: -1
+    m_DefaultWeight: 0
+    m_IKPass: 0
+    m_SyncedLayerAffectsTiming: 0
+    m_Controller: {fileID: 9100000}
+  - serializedVersion: 5
+    m_Name: Fingers
+    m_StateMachine: {fileID: -1623836858515352662}
+    m_Mask: {fileID: -2952329458640084606}
+    m_Motions: []
+    m_Behaviours: []
+    m_BlendingMode: 0
+    m_SyncedLayerIndex: -1
+    m_DefaultWeight: 1
+    m_IKPass: 0
+    m_SyncedLayerAffectsTiming: 0
+    m_Controller: {fileID: 9100000}
+--- !u!1102 &953895742960547593
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Robot_Catch_Baked
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours: []
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 0
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 0
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: -4218642367579646316, guid: 3172b4b144bd5ab46b888129e27c33bf, type: 3}
+  m_Tag: 
+  m_SpeedParameter: 
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!319 &2452144072472008735
+AvatarMask:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Robot_ArmMask
+  m_Mask: 00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+  m_Elements:
+  - m_Path: 
+    m_Weight: 0
+  - m_Path: joint20
+    m_Weight: 1
+  - m_Path: joint20/joint21
+    m_Weight: 0
+  - m_Path: joint20/joint21/joint22
+    m_Weight: 0
+  - m_Path: joint20/joint21/joint22/joint23
+    m_Weight: 0
+  - m_Path: joint20/joint21/joint22/joint23/joint24
+    m_Weight: 0
+  - m_Path: joint20/joint25
+    m_Weight: 0
+  - m_Path: joint20/joint25/joint26
+    m_Weight: 0
+  - m_Path: joint20/joint25/joint26/joint27
+    m_Weight: 0
+  - m_Path: joint20/joint25/joint26/joint27/joint28
+    m_Weight: 0
+  - m_Path: joint20/joint29
+    m_Weight: 0
+  - m_Path: joint20/joint29/joint30
+    m_Weight: 0
+  - m_Path: joint20/joint29/joint30/joint31
+    m_Weight: 0
+  - m_Path: joint20/joint29/joint30/joint31/joint32
+    m_Weight: 0
+  - m_Path: joint20/joint33
+    m_Weight: 0
+  - m_Path: joint20/joint33/joint34
+    m_Weight: 0
+  - m_Path: joint20/joint33/joint34/joint35
+    m_Weight: 0
+  - m_Path: joint20/joint33/joint34/joint35/joint36
+    m_Weight: 0
+  - m_Path: joint20/joint37
+    m_Weight: 0
+  - m_Path: joint20/joint37/joint38
+    m_Weight: 0
+  - m_Path: joint20/joint37/joint38/joint39
+    m_Weight: 0
+  - m_Path: joint20/joint37/joint38/joint39/joint40
+    m_Weight: 0
+  - m_Path: joint41
+    m_Weight: 0
+  - m_Path: joint41/joint1
+    m_Weight: 0
+  - m_Path: joint41/joint1/joint2
+    m_Weight: 0
+  - m_Path: joint41/joint1/joint2/joint3
+    m_Weight: 0
+  - m_Path: joint41/joint1/joint2/joint4
+    m_Weight: 0
+  - m_Path: joint41/joint42
+    m_Weight: 0
+  - m_Path: joint41/joint42/joint5
+    m_Weight: 0
+  - m_Path: joint41/joint42/joint5/joint6
+    m_Weight: 0
+  - m_Path: joint41/joint42/joint5/joint6/joint7
+    m_Weight: 0
+  - m_Path: joint41/joint42/joint5/joint6/joint7/joint8
+    m_Weight: 0
+  - m_Path: joint41/joint42/joint5/joint6/joint7/joint8/joint9
+    m_Weight: 0
+  - m_Path: joint41/joint42/joint5/joint6/joint7/joint8/joint9/joint10
+    m_Weight: 0
+  - m_Path: joint41/joint42/joint5/joint6/joint7/joint8/joint9/joint10/joint19
+    m_Weight: 0
+  - m_Path: joint41/joint42/joint5/joint6/joint11
+    m_Weight: 0
+  - m_Path: joint41/joint42/joint5/joint6/joint12
+    m_Weight: 1
+  - m_Path: joint41/joint42/joint5/joint6/joint12/joint13
+    m_Weight: 1
+  - m_Path: joint41/joint42/joint5/joint6/joint12/joint13/joint14
+    m_Weight: 1
+  - m_Path: joint41/joint42/joint5/joint6/joint12/joint13/joint14/joint15
+    m_Weight: 1
+  - m_Path: joint41/joint42/joint5/joint6/joint12/joint13/joint14/joint15/joint16
+    m_Weight: 1
+  - m_Path: joint41/joint42/joint5/joint6/joint12/joint13/joint14/joint15/joint16/joint17
+    m_Weight: 1
+  - m_Path: joint41/joint42/joint5/joint6/joint12/joint13/joint14/joint15/joint16/joint17/joint18
+    m_Weight: 1
+  - m_Path: Robot_Ctrl
+    m_Weight: 0
+  - m_Path: Robot_Ctrl/Body
+    m_Weight: 0
+  - m_Path: Robot_Ctrl/Body/Arm_Ctrl
+    m_Weight: 0
+  - m_Path: Robot_Ctrl/Body/Arm_Ctrl/Arm
+    m_Weight: 0
+  - m_Path: Robot_Ctrl/Body/Arm_Ctrl/Arm/Forearm
+    m_Weight: 0
+  - m_Path: Robot_Ctrl/Body/Arm_Ctrl/Arm/Forearm/Hand
+    m_Weight: 0
+  - m_Path: Robot_Ctrl/Body/Arm_Ctrl/Arm/Forearm/pasted__Hand
+    m_Weight: 0
+  - m_Path: Robot_Ctrl/Body/Arm_Ctrl.001
+    m_Weight: 0
+  - m_Path: Robot_Ctrl/Head
+    m_Weight: 0
+  - m_Path: Robot_Ctrl/LowerBody
+    m_Weight: 0
+  - m_Path: Robot_Ctrl/LowerBody/Wheels_Ctrl
+    m_Weight: 0
+--- !u!1102 &2513936430942385621
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Robot_hand_Baked
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours: []
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 0
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 0
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 6417720187134795856, guid: 3172b4b144bd5ab46b888129e27c33bf, type: 3}
+  m_Tag: 
+  m_SpeedParameter: 
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!1102 &4383424565618523378
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Robot_StandUp_Baked
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours: []
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 0
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 0
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: -5310329162337412933, guid: 3172b4b144bd5ab46b888129e27c33bf, type: 3}
+  m_Tag: 
+  m_SpeedParameter: 
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!1102 &5033149653539785033
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Robot_JumpOnGiraffe
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours: []
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 0
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 0
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: -2395244836252781740, guid: 3172b4b144bd5ab46b888129e27c33bf, type: 3}
+  m_Tag: 
+  m_SpeedParameter: 
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!1102 &5268494427252448228
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Robot_PlayDead_Baked
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours: []
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 0
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 0
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 8315948595940266980, guid: 3172b4b144bd5ab46b888129e27c33bf, type: 3}
+  m_Tag: 
+  m_SpeedParameter: 
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!1102 &6175694405482210297
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Robot_Start_walking_Baked
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours: []
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 0
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 0
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 6344418965934481847, guid: 3172b4b144bd5ab46b888129e27c33bf, type: 3}
+  m_Tag: 
+  m_SpeedParameter: 
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!1102 &6869998449964149043
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: HandGrip
+  m_Speed: 0
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours: []
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 0
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 0
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: -3343292065952343914, guid: 138e1d46d6305e24794927a73367784b, type: 3}
+  m_Tag: 
+  m_SpeedParameter: 
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 

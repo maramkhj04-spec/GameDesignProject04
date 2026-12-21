@@ -97,12 +97,12 @@ public class PlayerCameraSetup : NetworkBehaviour
 
         // Esc frees the mouse, a click locks it again (useful while testing)
         bool justRelocked = false;
-        if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+        if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame && !ToyUIState.Blocking)
         {
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
         }
-        if (Mouse.current.leftButton.wasPressedThisFrame && Cursor.lockState != CursorLockMode.Locked)
+        if (Mouse.current.leftButton.wasPressedThisFrame && Cursor.lockState != CursorLockMode.Locked && !ToyUIState.Blocking)
         {
             Cursor.lockState = CursorLockMode.Locked;
             Cursor.visible = false;

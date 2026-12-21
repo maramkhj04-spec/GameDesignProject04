@@ -6,7 +6,7 @@ using UnityEngine;
 /// The lobby "stage": every player who joined appears as a toy standing in front of the lobby camera,
 /// with his name and READY / not ready above his head. Players are lined up from left to right (player 1 on the left),
 /// centered around this object. Toys slide to their new place when somebody joins or leaves.
-/// A toy that is READY bounces a little.
+/// A toy that is READY plays its JUMP animation in a loop (the script never moves the toy up and down).
 ///
 /// It only DRAWS what the LobbyManager already knows. It is not a network object (nothing to spawn or register):
 /// every machine builds the same picture on its own.
@@ -25,6 +25,7 @@ public class LobbyStage : MonoBehaviour
         public int slot;
         public GameObject go;
         public Vector3 basePos;
+        public Animator[] animators;
     }
 
     [Header("Camera")]
@@ -45,12 +46,18 @@ public class LobbyStage : MonoBehaviour
     [Tooltip("Height of the name above the floor")]
     [SerializeField] private float labelHeight = 2.1f;
 
-    [Header("Ready animation")]
-    [SerializeField] private float readyBobHeight = 0.25f;
-    [SerializeField] private float readyBobSpeed = 5f;
+    [Header("Ready animation (the Animator of each lobby model)")]
+    [Tooltip("State names tried, in order, for the jump. The first one the lobby controller has is used")]
+    [SerializeField] private string[] jumpStates = { "Jump", "Giraffe_Jump", "Fairy_Jump_Baked", "Robot_Jump_Baked" };
+    [Tooltip("State names tried, in order, for a toy that is NOT ready. If none exists, the toy stands frozen on the first frame of the jump")]
+    [SerializeField] private string[] idleStates = { "Idle", "Fariy_looby_idel_Baked", "Robot_Idel_Baked" };
+    [SerializeField] private float animationBlend = 0.1f;
 
     private readonly Dictionary<ulong, Entry> entries = new Dictionary<ulong, Entry>();
     private readonly List<ulong> removeBuffer = new List<ulong>();
+    [Tooltip("Font of the name and READY labels (drag Comfortaa-Bold here)")]
+    [SerializeField] private Font labelFont;
+
     private GUIStyle nameStyle;
     private GUIStyle stateStyle;
 
@@ -110,19 +117,65 @@ public class LobbyStage : MonoBehaviour
                 Vector3 start = entry != null ? entry.basePos : target;
                 if (entry != null && entry.go != null) Destroy(entry.go);
 
-                entry = new Entry { id = id, slot = i, basePos = start, go = CreateModel(i, start, facing) };
+                GameObject model = CreateModel(i, start, facing);
+                entry = new Entry { id = id, slot = i, basePos = start, go = model, animators = model.GetComponentsInChildren<Animator>(true) };
+                foreach (Animator a in entry.animators) a.applyRootMotion = false; // the script places the toy, not the animation
                 entries[id] = entry;
             }
 
             // Slide to the place
             entry.basePos = Vector3.Lerp(entry.basePos, target, 1f - Mathf.Exp(-moveSpeed * Time.deltaTime));
 
-            // READY toys bounce
-            bool isReady = i < ready.Length && ready[i];
-            float bob = isReady ? Mathf.Abs(Mathf.Sin(Time.time * readyBobSpeed)) * readyBobHeight : 0f;
+            // The position only slides on the floor. The jump comes from the animation
+            entry.go.transform.SetPositionAndRotation(entry.basePos, facing);
 
-            entry.go.transform.SetPositionAndRotation(entry.basePos + Vector3.up * bob, facing);
+            bool isReady = i < ready.Length && ready[i];
+            DriveAnimation(entry, isReady);
         }
+    }
+
+    // READY: the jump animation in a loop. Not ready: idle (or the first frame of the jump if there is no idle state)
+    private void DriveAnimation(Entry entry, bool isReady)
+    {
+        if (entry.animators == null) return;
+
+        foreach (Animator a in entry.animators)
+        {
+            if (a == null || a.runtimeAnimatorController == null) continue;
+
+            int jump = FindState(a, jumpStates);
+            int idle = FindState(a, idleStates);
+            AnimatorStateInfo info = a.GetCurrentAnimatorStateInfo(0);
+
+            if (isReady && jump != 0)
+            {
+                a.speed = 1f;
+                if (info.shortNameHash != jump) a.CrossFadeInFixedTime(jump, animationBlend, 0, 0f);
+                else if (!a.IsInTransition(0) && info.normalizedTime >= 1f) a.Play(jump, 0, 0f); // loop, even if the clip is not set to loop
+            }
+            else if (idle != 0)
+            {
+                a.speed = 1f;
+                if (info.shortNameHash != idle) a.CrossFadeInFixedTime(idle, animationBlend, 0, 0f);
+            }
+            else if (jump != 0)
+            {
+                // No idle state: stand still on the first frame of the jump
+                if (a.speed != 0f) { a.Play(jump, 0, 0f); a.speed = 0f; }
+            }
+        }
+    }
+
+    private static int FindState(Animator a, string[] names)
+    {
+        if (names == null) return 0;
+        foreach (string n in names)
+        {
+            if (string.IsNullOrEmpty(n)) continue;
+            int hash = Animator.StringToHash(n);
+            if (a.HasState(0, hash)) return hash;
+        }
+        return 0;
     }
 
     // Where the toys stand and which way they look: in a line across the camera's view, facing the camera
@@ -202,6 +255,7 @@ public class LobbyStage : MonoBehaviour
         {
             nameStyle = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 22, fontStyle = FontStyle.Bold };
             stateStyle = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 18, fontStyle = FontStyle.Bold };
+            if (labelFont != null) { nameStyle.font = labelFont; stateStyle.font = labelFont; }
         }
 
         ulong[] ids = lobby.PlayerIds;

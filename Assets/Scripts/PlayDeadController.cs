@@ -131,6 +131,14 @@ public class PlayDeadController : ToyAbility
         if (flight != null) flight.ServerForceLand();
     }
 
+    // >>> NEW: the day starts again (ToyRespawn calls it on the server): the toy stands up, no knockdown
+    public void ServerResetForNewDay()
+    {
+        if (!IsServer || !IsSpawned) return;
+        netKnockedDown.Value = false;
+        netPlayingDead.Value = false;
+    }
+
     private void OnKnockedDownChanged(bool oldVal, bool newVal)
     {
         if (newVal) knockStartTime = Time.time;

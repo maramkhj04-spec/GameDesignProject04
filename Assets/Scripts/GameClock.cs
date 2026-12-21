@@ -27,6 +27,8 @@ public class GameClock : NetworkBehaviour
 
     // Server only: fired at the moment the alarm rings (use it later for "day failed -> reset" / "day done -> next")
     public static event Action AlarmRangOnServer;
+    // The time ended and the players did NOT set the alarm (the day fails)
+    public static event Action AlarmMissedOnServer;
 
     [Header("Day (game time)")]
     [Tooltip("The number of the day this scene is. Day 1 scene = 1, Day 2 scene = 2")]
@@ -45,6 +47,8 @@ public class GameClock : NetworkBehaviour
     [SerializeField] private float startDelaySeconds = 2f;
     [Tooltip("ON: time doesn't move until the alarm is set (as in the GDD: no time pressure before it). OFF: time moves from the start")]
     [SerializeField] private bool freezeClockUntilAlarmSet = false;
+    [Tooltip("ON: if the time ends and the alarm was not set, the day fails (TaskManager shows 'alarm not set'). OFF: the clock waits for the alarm like before")]
+    [SerializeField] private bool failIfAlarmNotSet = true;
 
     [Header("Testing")]
     [Tooltip("Speeds the clock up while testing (1 = normal, 10 = ten times faster). Put it back to 1 afterwards")]
@@ -222,6 +226,17 @@ public class GameClock : NetworkBehaviour
         bool alarmSet = netAlarmSet.Value;
         bool frozenBeforeAlarm = freezeClockUntilAlarmSet && !alarmSet;
         bool waitingAtAlarmTime = serverMinutes >= alarmTarget && !alarmSet;
+
+        // The time ended and the alarm was not set: the day fails
+        if (waitingAtAlarmTime && failIfAlarmNotSet && !frozenBeforeAlarm)
+        {
+            serverMinutes = alarmTarget;
+            netMinutes.Value = serverMinutes;
+            SetRate(0f);
+            netState.Value = ClockState.AlarmRinging;
+            AlarmMissedOnServer?.Invoke();
+            return;
+        }
 
         if (frozenBeforeAlarm || waitingAtAlarmTime)
         {

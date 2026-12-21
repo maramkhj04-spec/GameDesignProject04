@@ -67,6 +67,7 @@ public class ClockUI : MonoBehaviour
 
     private void OnGUI()
     {
+        if (ToyUIState.CanvasHud) return; // the Canvas HUD is on
         GameClock clock = GameClock.Instance;
         if (clock == null || !clock.IsSpawned) return;
 

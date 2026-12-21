@@ -47,6 +47,21 @@ public class LobbyManager : NetworkBehaviour
     public ulong[] PlayerIds => shownIds;
     public bool[] PlayerReady => shownReady;
 
+    // For the Canvas lobby (LobbyUI)
+    public int Countdown => netCountdown.Value;
+    public int MinPlayers => minPlayers;
+    public bool LocalReady
+    {
+        get
+        {
+            if (NetworkManager == null) return false;
+            for (int i = 0; i < shownIds.Length; i++)
+                if (shownIds[i] == NetworkManager.LocalClientId) return i < shownReady.Length && shownReady[i];
+            return false;
+        }
+    }
+    public void RequestReady(bool ready) => SetReadyRpc(ready);
+
     #region Network lifecycle
 
     public override void OnNetworkSpawn()
@@ -252,6 +267,7 @@ public class LobbyManager : NetworkBehaviour
     private void OnGUI()
     {
         if (!IsSpawned) return;
+        if (ToyUIState.CanvasMenu) return; // the Canvas lobby is on
 
         GUI.matrix = Matrix4x4.Scale(Vector3.one * 1.5f); // bigger, easier to read (same as the connection menu)
 

@@ -17,6 +17,12 @@ public class MotherCatchHandler : ToyAbility
     private readonly NetworkVariable<bool> netThrownOutside = new NetworkVariable<bool>(false);
     private readonly NetworkVariable<ulong> carrierId = new NetworkVariable<ulong>(Player.NoId); // the Mother carrying this toy
 
+    [Header("Safety")]
+    [Tooltip("If a toy stays caught this long (seconds) and the Mother is NOT carrying it, it is freed. Stops a toy from staying frozen forever")]
+    [SerializeField] private float maxCaughtSecondsWithoutCarrier = 8f;
+
+    private float caughtSince;
+
     private bool wasCarried;
     private bool hasPendingTeleport;
     private Vector3 pendingTeleportPosition;
@@ -45,8 +51,23 @@ public class MotherCatchHandler : ToyAbility
         if (newVal)
         {
             Toy.PlaySFX(Toy.ThrownOutsideSfx);
+            Toy.PlaySFX(Toy.PlayDeadFallSfx); // the toy's own fall sound (toy_fall_giraffe...), same as when the cat hits it
             Debug.Log("Caught by Mother! Thrown outside for the rest of the day.");
         }
+    }
+
+    // Server safety net: caught, but nobody carries the toy (the Mother left, was interrupted...) -> free again
+    private void Update()
+    {
+        if (!IsServer || !IsSpawned || !netCaught.Value) return;
+
+        if (carrierId.Value != Player.NoId)
+        {
+            caughtSince = Time.time; // being carried: fine, the timer restarts
+            return;
+        }
+
+        if (Time.time - caughtSince >= maxCaughtSecondsWithoutCarrier) ServerRelease();
     }
 
     // Owner: follow the Mother's hands while carried, and apply the teleport out of the window
@@ -101,6 +122,7 @@ public class MotherCatchHandler : ToyAbility
         if (netThrownOutside.Value || Toy.IsDeadSpectator()) return;
 
         netCaught.Value = true;
+        caughtSince = Time.time;
         ForceLand(); // a flying fairy that gets caught falls down
     }
 
@@ -134,6 +156,36 @@ public class MotherCatchHandler : ToyAbility
         netCaught.Value = false;
         netThrownOutside.Value = true;
         ForceLand();
+    }
+
+    // >>> NEW: a friend opened the front door (FrontDoor calls it on the server): back inside the house, free again
+    public void ServerReturnInside(Vector3 position)
+    {
+        if (!IsServer || !netThrownOutside.Value) return;
+
+        carrierId.Value = Player.NoId;
+        netCaught.Value = false;
+        netThrownOutside.Value = false;
+        TeleportRpc(position);
+    }
+
+    // >>> NEW: the day starts again (ToyRespawn calls it on the server): free again, not caught, not carried, not outside
+    public void ServerResetForNewDay()
+    {
+        if (!IsServer) return;
+
+        carrierId.Value = Player.NoId;
+        netCaught.Value = false;
+        netThrownOutside.Value = false;
+    }
+
+    // NEW: the Mother failed (could not reach the toy or the window): the toy is FREE again, it escaped. Nobody is thrown outside
+    public void ServerRelease()
+    {
+        if (!IsServer) return;
+
+        carrierId.Value = Player.NoId;
+        netCaught.Value = false;
     }
 
     private void ForceLand()

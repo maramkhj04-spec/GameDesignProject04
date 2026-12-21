@@ -53,11 +53,17 @@ public class DeliveryZone : NetworkBehaviour
     [Tooltip("The item must be released for this long before it is accepted. Use a tiny value (0.05) for high zones, so the item doesn't fall out")]
     [SerializeField] private float settleSeconds = 0.2f;
 
+    [Header("Opening (bin, toy box)")]
+    [Tooltip("ON: the item is only taken when its CENTER is above the opening (inside the box, seen from above). An item held to the side of the bin or toy box, or pushed through its wall, is not taken. Use it with a box that covers only the OPENING")]
+    [SerializeField] private bool dropFromAboveOnly = false;
+
     [Header("Feedback")]
     [Tooltip("Shown above the zone to the toy that carries a matching item (TaskUI)")]
     [SerializeField] private string hintText = "Put it here";
     [Tooltip("These objects appear after the first delivery (the hoodie on the hanger). Keep them switched off in the scene")]
     [SerializeField] private List<GameObject> showAfterFirstDelivery = new List<GameObject>();
+    [Tooltip("One object per delivery: the 1st appears with the 1st item, the 2nd with the 2nd... (the made pillows). Keep them switched off in the scene")]
+    [SerializeField] private List<GameObject> showPerDelivery = new List<GameObject>();
     [SerializeField] private AudioClip deliveredClip;
     [Range(0f, 1f)]
     [SerializeField] private float volume = 1f;
@@ -84,6 +90,14 @@ public class DeliveryZone : NetworkBehaviour
     {
         box = GetComponent<BoxCollider>();
         box.isTrigger = true;
+
+        // A zone that is not a network object is never registered: no hint, and it takes nothing
+        NetworkObject own = GetComponent<NetworkObject>();
+        NetworkObject parent = GetComponentInParent<NetworkObject>(true);
+        if (own == null && parent == null)
+            Debug.LogError($"DeliveryZone '{name}': this object has NO NetworkObject component. Add one, otherwise the zone shows no hint and takes nothing.", this);
+        else if (own == null)
+            Debug.LogWarning($"DeliveryZone '{name}': it has no NetworkObject of its own and depends on its parent '{parent.name}'. If the parent is switched off or never spawns, this zone never works. Put the zone at the root of the scene with its own NetworkObject.", this);
     }
 
     public override void OnNetworkSpawn()
@@ -92,6 +106,9 @@ public class DeliveryZone : NetworkBehaviour
         if (!All.Contains(this)) All.Add(this);
 
         if (IsServer) ValidateStepIds();
+
+        if (debugWhyNotTaken)
+            Debug.Log($"DeliveryZone '{name}': REGISTERED (accepts Item Id '{acceptedItemId}', capacity {capacity}, step '{stepId}', requires step '{requiresStepId}')", this);
     }
 
     // Tells you in the Console if a Step Id in this zone does not exist (the most common mistake)
@@ -105,6 +122,9 @@ public class DeliveryZone : NetworkBehaviour
 
         if (!string.IsNullOrEmpty(requiresStepId) && !tm.HasStep(requiresStepId))
             Debug.LogError($"DeliveryZone '{name}': the Requires Step Id '{requiresStepId}' does not exist. Valid step ids: {tm.StepIdsText()}", this);
+
+        if (string.IsNullOrEmpty(stepId))
+            Debug.LogWarning($"DeliveryZone '{name}': this zone has NO Step Id, so delivering here will not move any task. Type the Step Id in the Inspector.", this);
     }
 
     public override void OnNetworkDespawn()
@@ -143,6 +163,16 @@ public class DeliveryZone : NetworkBehaviour
             if (g != null && g.activeSelf != show) g.SetActive(show);
         }
 
+        // >>> NEW: object number i appears when at least i+1 items were delivered (and disappears again after a reset)
+        for (int i = 0; i < showPerDelivery.Count; i++)
+        {
+            GameObject g = showPerDelivery[i];
+            bool showThis = netCount.Value > i;
+            if (g != null && g.activeSelf != showThis) g.SetActive(showThis);
+        }
+
+        if (debugWhyNotTaken && IsSpawned) HintDebug();
+
         if (!IsServer || !IsSpawned) return;
 
         pollTimer -= Time.deltaTime;
@@ -151,6 +181,50 @@ public class DeliveryZone : NetworkBehaviour
 
         CheckForItems();
     }
+
+    #region Debug: why is the hint not shown?
+
+    private float hintDebugTimer;
+
+    // The task item the local player holds up right now (the same one TaskUI uses to draw the hint)
+    private static TaskItem LocalHeldTaskItem()
+    {
+        NetworkManager nm = NetworkManager.Singleton;
+        if (nm == null || nm.LocalClient == null || nm.LocalClient.PlayerObject == null) return null;
+
+        Player p = nm.LocalClient.PlayerObject.GetComponent<Player>();
+        if (p == null || p.CarriedItem == null || !p.CarriedItem.IsLifted) return null;
+
+        return p.CarriedItem.GetComponent<TaskItem>();
+    }
+
+    // Runs on EVERY machine (the hint is drawn on the screen of the player who carries the item)
+    private void HintDebug()
+    {
+        hintDebugTimer -= Time.deltaTime;
+        if (hintDebugTimer > 0f) return;
+
+        TaskItem held = LocalHeldTaskItem();
+        if (held == null) return;
+
+        // Only zones close to the player talk, so the log is not flooded
+        if (Vector3.Distance(held.transform.position, Center) > 8f) return;
+        hintDebugTimer = 3f;
+
+        string why;
+        if (held.IsDelivered) why = "the item is already delivered";
+        else if (!Matches(held)) why = $"ITEM ID MISMATCH: you carry '{held.ItemId}' but this zone accepts '{acceptedItemId}'";
+        else if (IsFull) why = $"the zone is FULL ({netCount.Value}/{capacity})";
+        else if (!PrerequisiteDone()) why = $"waiting for the step '{requiresStepId}' (Requires Step Id)";
+        else why = null;
+
+        if (why == null)
+            Debug.Log($"DeliveryZone '{name}': it WANTS '{held.name}', the hint must be on your screen. Put the item down INSIDE the green box.", this);
+        else
+            Debug.Log($"DeliveryZone '{name}': it does NOT want '{held.name}' -> {why}", this);
+    }
+
+    #endregion
 
     #region Server: take the items
 
@@ -186,16 +260,41 @@ public class DeliveryZone : NetworkBehaviour
 
             if (counted.Contains(item)) continue;
 
+            if (dropFromAboveOnly && !CenterOverOpening(item))
+            {
+                WhyNot($"'{item.name}' touches the box but its center is not above the opening (drop it from above, over the opening)");
+                continue;
+            }
+
             if (!item.WasCarried)
             {
                 WhyNot($"'{item.name}' is inside but was never carried (lift it with E and put it down inside the zone)");
                 continue;
             }
 
-            if (item.IdleTime < settleSeconds) continue; // still in the hands of the toys, or just let go
+            if (item.IdleTime < settleSeconds)
+            {
+                WhyNot($"'{item.name}' is inside, waiting for it to settle (it was just let go, or a toy still holds it)");
+                continue; // still in the hands of the toys, or just let go
+            }
 
             Accept(item);
         }
+
+        if (seen.Count == 0)
+            WhyNot("the box is EMPTY: no task item touches it. Put the item down so that it is INSIDE the green box in the Scene view (make the box bigger or move it), and check that no solid collider (the bed, the cage) keeps the item out of the box");
+    }
+
+    // >>> NEW: is the middle of the item over the opening (inside the box in X and Z)?
+    private bool CenterOverOpening(TaskItem item)
+    {
+        Bounds b = new Bounds(item.transform.position, Vector3.zero);
+        Collider[] cols = item.GetComponentsInChildren<Collider>();
+        for (int i = 0; i < cols.Length; i++) if (cols[i] != null && cols[i].enabled) b.Encapsulate(cols[i].bounds);
+
+        Vector3 local = box.transform.InverseTransformPoint(b.center) - box.center;
+        Vector3 half = box.size * 0.5f;
+        return Mathf.Abs(local.x) <= half.x && Mathf.Abs(local.z) <= half.z;
     }
 
     private void WhyNot(string reason)
@@ -243,8 +342,41 @@ public class DeliveryZone : NetworkBehaviour
         DeliveredRpc();
         if (noiseRadius > 0f) CatAI.BroadcastNoise(Center, noiseRadius);
 
-        if (!string.IsNullOrEmpty(stepId) && TaskManager.Instance != null)
+        if (string.IsNullOrEmpty(stepId))
+        {
+            Debug.LogWarning($"DeliveryZone '{name}': this zone has NO Step Id, so no task moves forward. Type the Step Id in the Inspector.", this);
+        }
+        else if (TaskManager.Instance != null)
+        {
+            if (TaskManager.Instance.IsStepDone(stepId))
+                Debug.LogWarning($"DeliveryZone '{name}': the step '{stepId}' was ALREADY done, so nothing moves. Did you copy this zone from another one and forget to change its Step Id?", this);
+
             TaskManager.Instance.ServerAddProgress(stepId, 1);
+        }
+    }
+
+    // >>> NEW (inventory): would this zone take this item from a bag? (the item is hidden while it is in the bag)
+    public bool WantsStored(TaskItem item)
+    {
+        if (item == null || !Matches(item) || IsFull) return false;
+        return PrerequisiteDone();
+    }
+
+    // >>> NEW (inventory): how far a point is from the area (0 = inside it)
+    public float DistanceFrom(Vector3 position)
+    {
+        if (box == null) return Vector3.Distance(Center, position);
+        return Vector3.Distance(box.ClosestPoint(position), position);
+    }
+
+    // >>> NEW (inventory): SERVER. A toy gives an item from its bag: it appears in the zone and is taken right away
+    public bool ServerInsert(TaskItem item)
+    {
+        if (!IsServer || !IsSpawned || !WantsStored(item)) return false;
+
+        item.ServerRestoreAt(Center);
+        Accept(item);
+        return true;
     }
 
     private void ServerReset()
@@ -265,7 +397,7 @@ public class DeliveryZone : NetworkBehaviour
     [Rpc(SendTo.ClientsAndHost)]
     private void DeliveredRpc()
     {
-        if (deliveredClip != null) AudioSource.PlayClipAtPoint(deliveredClip, Center, volume);
+        if (deliveredClip != null) GameAudio.PlayAt(deliveredClip, Center, volume);
     }
 
     // The area in the Scene view (green) and the snap points (yellow)

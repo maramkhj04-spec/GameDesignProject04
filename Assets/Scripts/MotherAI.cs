@@ -7,12 +7,14 @@ using UnityEngine.AI;
 /// Mother NPC - FSM (server-authoritative)
 ///
 /// Patrol:   Waiting -> Moving -> Waiting ... (loops over the route)
-/// Caught:   Alerted -> Grabbing -> Carrying -> Throwing -> AfterCatch -> back to the route
+/// Caught:   Alerted -> Grabbing -> PickingUp -> Carrying -> Throwing -> AfterCatch -> back to the route
 /// Noise:    Investigating -> LookingAround -> back to the route
 /// Notebook: TakingBook -> LeavingWithBook -> Away -> back to the route
+/// Magazine (Day 3): TakingMagazine -> ReadingMagazine -> back to the route
 ///
 ///  Alerted         : she saw a toy that is NOT playing dead (the toy has "reactionTime" seconds to play dead)
 ///  Grabbing        : too late! the toy is frozen and she runs to it
+///  PickingUp       : she stops next to the toy and bends down to pick it up (the pick-up animation plays)
 ///  Carrying        : she carries the toy to the nearest window (by real walking distance on the NavMesh)
 ///  Throwing        : she throws the toy outside; the toy stays out for the rest of the day
 ///  AfterCatch      : short pause, then she returns to her route
@@ -35,7 +37,9 @@ public class MotherAI : NetworkBehaviour
     {
         Waiting, Moving, Alerted, Grabbing, Carrying, Throwing, AfterCatch,
         Investigating, LookingAround,
-        TakingBook, LeavingWithBook, Away
+        TakingBook, LeavingWithBook, Away,
+        TakingMagazine, ReadingMagazine,
+        PickingUp // NEW: at the END, so the numbers of the old states don't change
     }
 
     // Every spawned mother (the noise objects use this)
@@ -95,6 +99,8 @@ public class MotherAI : NetworkBehaviour
     [SerializeField] private float moveLegTimeout = 25f;
 
     [Header("Attention noise (a plate falls...)")]
+    [Tooltip("OFF: she ignores every noise (plates, the skateboard...) and only patrols and catches toys")]
+    [SerializeField] private bool reactToNoise = true;
     [Tooltip("She only hears a noise made this high above / below her. Keep it smaller than the height of a floor, so she does not hear the floor above")]
     [SerializeField] private float maxHeightDifference = 2.5f;
     [Tooltip("Walking speed while she goes to see what happened")]
@@ -127,6 +133,16 @@ public class MotherAI : NetworkBehaviour
     [Tooltip("Optional: the Step Id in TaskManager that moves forward when she takes the notebook")]
     [SerializeField] private string stepIdWhenTaken = "";
 
+    [Header("The magazine (Day 3)")]
+    [Tooltip("The Item Id (TaskItem) of the magazine. She notices it only AFTER it was put on the table (delivered by a DeliveryZone), like the notebook. Empty = she ignores magazines")]
+    [SerializeField] private string magazineItemId = "magazine";
+    [Tooltip("She reads the magazine for this long (seconds). She ignores the toys while she reads: it is the toys' chance to move. The notice distances and Take Distance of the notebook are used too")]
+    [SerializeField] private float readSeconds = 6f;
+    [Tooltip("ON: after she reads it, she takes the magazine with her (it disappears until the day starts again). OFF: she puts it back on the table")]
+    [SerializeField] private bool takeMagazineAway = true;
+    [Tooltip("Optional: the Step Id in TaskManager that moves forward when she picks up the magazine")]
+    [SerializeField] private string magazineStepIdWhenTaken = "";
+
     [Header("Grab & Throw Out The Window")]
     [SerializeField] private List<ThrowWindow> windows = new List<ThrowWindow>();
     [SerializeField] private Transform holdPoint;             // Empty child of the Mother, in front of her chest
@@ -135,6 +151,8 @@ public class MotherAI : NetworkBehaviour
     [SerializeField] private float grabDistance = 1.5f;       // How close she must get to pick the toy up
     [SerializeField] private float grabTimeout = 8f;          // If she can't reach the toy in this time, it is thrown out anyway
     [SerializeField] private float throwDuration = 0.8f;      // Time standing at the window before the throw
+    [Tooltip("How long she bends down to pick the toy up (seconds). Match it to the pick-up animation. 0 = no pause")]
+    [SerializeField] private float pickUpDuration = 1f;
 
     // The state is synced to everybody (for animations / debugging later).
     // All the AI code below keeps using the plain "state" property; only the server can change it.
@@ -167,7 +185,10 @@ public class MotherAI : NetworkBehaviour
     private float grabTimer;
     private float repathTimer;
     private ThrowWindow carryWindow;
+    private float carryTimer;
+    private float defaultStoppingDistance;
     private float throwTimer;
+    private float pickUpTimer;
     private float afterCatchTimer;
 
     // Noise data
@@ -182,6 +203,17 @@ public class MotherAI : NetworkBehaviour
     private float bookIgnoreTimer; // >>> NEW (item 6): after she gave up on a notebook she can't reach, she ignores it for a while
     private float leaveTimer;
     private float awayTimer;
+
+    // >>> NEW: the day starts again (TaskManager.Result goes from Failed back to None)
+    private DayResult lastDayResult = DayResult.None;
+
+    // Magazine data (Day 3)
+    private TaskItem magazineTarget;  // the magazine she goes to
+    private TaskItem takenMagazine;   // the magazine she picked up (until the day starts again)
+    private Vector3 magazineHomePosition;
+    private Quaternion magazineHomeRotation;
+    private float magazineCheckTimer;
+    private float readTimer;
 
     // >>> NEW (item 7): stuck detection
     private float stallTimer;      // how long she should be walking but does not move
@@ -219,6 +251,9 @@ public class MotherAI : NetworkBehaviour
     {
         if (!All.Contains(this)) All.Add(this);
 
+        // Footsteps, alert, pick-up and throw sounds (MotherSounds). Files: Resources/Sounds
+        if (GetComponent<MotherSounds>() == null) gameObject.AddComponent<MotherSounds>();
+
         netGone.OnValueChanged += OnGoneChanged;
         ApplyGone(netGone.Value); // players who join late
 
@@ -230,6 +265,7 @@ public class MotherAI : NetworkBehaviour
         }
 
         if (agent.stoppingDistance < 0.2f) agent.stoppingDistance = 0.2f;
+        defaultStoppingDistance = agent.stoppingDistance;
         agent.speed = walkSpeed;
 
         if (exitPoint == null)
@@ -278,6 +314,8 @@ public class MotherAI : NetworkBehaviour
     {
         if (!IsServer || !IsSpawned || route.Count == 0) return;
 
+        CheckNewDay(); // >>> NEW
+
         if (bookIgnoreTimer > 0f) bookIgnoreTimer -= Time.deltaTime;
 
         switch (state)
@@ -286,6 +324,7 @@ public class MotherAI : NetworkBehaviour
             case MotherState.Moving:          UpdateMoving();          break;
             case MotherState.Alerted:         UpdateAlerted();         break;
             case MotherState.Grabbing:        UpdateGrabbing();        break;
+            case MotherState.PickingUp:       UpdatePickingUp();       break;
             case MotherState.Carrying:        UpdateCarrying();        break;
             case MotherState.Throwing:        UpdateThrowing();        break;
             case MotherState.AfterCatch:      UpdateAfterCatch();      break;
@@ -294,8 +333,61 @@ public class MotherAI : NetworkBehaviour
             case MotherState.TakingBook:      UpdateTakingBook();      break;
             case MotherState.LeavingWithBook: UpdateLeavingWithBook(); break;
             case MotherState.Away:            UpdateAway();            break;
+            case MotherState.TakingMagazine:  UpdateTakingMagazine();  break;
+            case MotherState.ReadingMagazine: UpdateReadingMagazine(); break;
         }
     }
+
+    #region New day (the day starts again)
+
+    // >>> NEW: when the day starts again, she starts it again too
+    private void CheckNewDay()
+    {
+        TaskManager tm = TaskManager.Instance;
+        if (tm == null) return;
+
+        DayResult result = tm.Result;
+        bool restarted = lastDayResult != DayResult.None && result == DayResult.None;
+        lastDayResult = result;
+
+        if (restarted) ServerResetForNewDay();
+    }
+
+    /// <summary>
+    /// SERVER. The day starts again: she forgets the toy she was chasing or carrying (the toys free themselves, see
+    /// MotherCatchHandler), the notebook and the magazine, comes back from outside, and goes back to the first point of
+    /// her route like at the start of the game.
+    /// </summary>
+    public void ServerResetForNewDay()
+    {
+        if (!IsServer || !IsSpawned || route.Count == 0) return;
+
+        alertTarget = null;
+        grabTarget = null;
+        carryWindow = null;
+
+        bookTarget = null;
+        takenBook = null;
+        magazineTarget = null;
+        takenMagazine = null;
+        bookIgnoreTimer = 0f;
+
+        stallTimer = 0f;
+        legTimer = 0f;
+
+        netGone.Value = false; // back in the house (if she was outside with the notebook)
+
+        agent.stoppingDistance = defaultStoppingDistance;
+        agent.speed = walkSpeed;
+
+        currentIndex = 0;
+        if (route[0].point != null) agent.Warp(route[0].point.position);
+
+        EnterWaiting();
+        Debug.Log("MotherAI: the day starts again, she goes back to the start of her route");
+    }
+
+    #endregion
 
     #region Movement safety (item 7)
 
@@ -426,6 +518,7 @@ public class MotherAI : NetworkBehaviour
         }
 
         agent.isStopped = false;
+        agent.stoppingDistance = defaultStoppingDistance;
         agent.speed = walkSpeed;
         agent.SetDestination(route[currentIndex].point.position);
     }
@@ -467,8 +560,10 @@ public class MotherAI : NetworkBehaviour
     public void ServerHearNoise(Vector3 position)
     {
         if (!IsServer || !IsSpawned || route.Count == 0) return;
+        if (!reactToNoise) return;
         if (state != MotherState.Waiting && state != MotherState.Moving) return;
 
+        if (CheckForNotebook()) return;
         EnterInvestigating(position);
     }
 
@@ -535,6 +630,8 @@ public class MotherAI : NetworkBehaviour
     // Does she see the notebook that was put on the table? (checked a few times per second)
     private bool CheckForNotebook()
     {
+        if (CheckForMagazine()) return true;
+
         bookCheckTimer -= Time.deltaTime;
         if (bookCheckTimer > 0f) return false;
         bookCheckTimer = visionCheckInterval;
@@ -571,6 +668,7 @@ public class MotherAI : NetworkBehaviour
     {
         Vector3 flat = book.transform.position - transform.position;
         flat.y = 0f;
+        if (Mathf.Abs(book.transform.position.y - transform.position.y) > maxHeightDifference) return false;
         if (flat.magnitude <= notebookSenseRadius) return true;
 
         // The point is a little above the notebook, so the table itself does not block the view
@@ -585,6 +683,7 @@ public class MotherAI : NetworkBehaviour
 
         agent.isStopped = false;
         agent.speed = investigateSpeed;
+        agent.stoppingDistance = Mathf.Min(defaultStoppingDistance, Mathf.Max(0.05f, takeDistance * 0.5f));
         SetDestinationNear(book.transform.position);
 
         Debug.Log("MotherAI: she noticed the notebook");
@@ -605,15 +704,14 @@ public class MotherAI : NetworkBehaviour
         Vector3 flat = bookTarget.transform.position - transform.position;
         flat.y = 0f;
 
-        if (flat.magnitude <= takeDistance || HasArrived())
+        if (flat.magnitude <= takeDistance)
         {
             TakeBook();
             return;
         }
 
-        // >>> CHANGED (item 7): she can't get closer. She takes it if she is near enough, otherwise she gives up for a while
-        // (before, she could stand there forever)
-        if (AgentStalled())
+        legTimer += Time.deltaTime;
+        if (HasArrived() || AgentStalled() || legTimer >= moveLegTimeout)
         {
             if (flat.magnitude <= takeDistance * 2.5f)
             {
@@ -649,6 +747,7 @@ public class MotherAI : NetworkBehaviour
         ResetStall();
 
         agent.isStopped = false;
+        agent.stoppingDistance = defaultStoppingDistance;
         agent.speed = leaveSpeed;
 
         Vector3 exit = exitPoint != null ? exitPoint.position : route[0].point.position;
@@ -703,6 +802,137 @@ public class MotherAI : NetworkBehaviour
 
     #endregion
 
+    #region States: TakingMagazine / ReadingMagazine (the magazine on the living room table, Day 3)
+
+    // Does she see the magazine that was put on the table? (checked a few times per second)
+    private bool CheckForMagazine()
+    {
+        magazineCheckTimer -= Time.deltaTime;
+        if (magazineCheckTimer > 0f) return false;
+        magazineCheckTimer = visionCheckInterval;
+
+        if (bookIgnoreTimer > 0f) return false;
+        if (string.IsNullOrEmpty(magazineItemId)) return false;
+
+        // The magazine she already read stays "delivered" until the day starts again: then she can take it again
+        if (takenMagazine != null)
+        {
+            if (takenMagazine.IsDelivered) return false;
+            takenMagazine = null;
+        }
+
+        string wanted = magazineItemId.Trim();
+        foreach (TaskItem item in TaskItem.All)
+        {
+            if (item == null || !item.IsSpawned) continue;
+            if (!string.Equals(item.ItemId, wanted, System.StringComparison.OrdinalIgnoreCase)) continue;
+            if (!item.IsDelivered) continue; // only after it was put on the table
+
+            if (!CanNoticeNotebook(item)) continue; // the same notice rules as the notebook
+
+            EnterTakingMagazine(item);
+            return true;
+        }
+        return false;
+    }
+
+    private void EnterTakingMagazine(TaskItem magazine)
+    {
+        magazineTarget = magazine;
+        state = MotherState.TakingMagazine;
+        ResetStall();
+
+        agent.isStopped = false;
+        agent.speed = investigateSpeed;
+        SetDestinationNear(magazine.transform.position);
+
+        Debug.Log("MotherAI: she noticed the magazine");
+    }
+
+    private void UpdateTakingMagazine()
+    {
+        // She still sees the toys on her way to the magazine
+        if (CheckForExposedPlayer()) return;
+
+        if (magazineTarget == null || !magazineTarget.IsSpawned)
+        {
+            magazineTarget = null;
+            EnterMoving();
+            return;
+        }
+
+        Vector3 flat = magazineTarget.transform.position - transform.position;
+        flat.y = 0f;
+
+        if (flat.magnitude <= takeDistance)
+        {
+            PickUpMagazine();
+            return;
+        }
+
+        // She can't get closer: she takes it if she is near enough, otherwise she gives up for a while
+        if (AgentStalled())
+        {
+            if (flat.magnitude <= takeDistance * 2.5f)
+            {
+                PickUpMagazine();
+            }
+            else
+            {
+                Debug.LogWarning($"MotherAI: she could not get to the magazine ({StallReason()}). She ignores it for 10 seconds.", this);
+                magazineTarget = null;
+                bookIgnoreTimer = 10f;
+                EnterMoving();
+            }
+        }
+    }
+
+    // She picks it up: it follows her hands from now on
+    private void PickUpMagazine()
+    {
+        takenMagazine = magazineTarget;
+        magazineTarget = null;
+
+        magazineHomePosition = takenMagazine.transform.position;
+        magazineHomeRotation = takenMagazine.transform.rotation;
+
+        Debug.Log("MotherAI: she picked up the magazine");
+
+        if (!string.IsNullOrEmpty(magazineStepIdWhenTaken) && TaskManager.Instance != null && TaskManager.Instance.HasStep(magazineStepIdWhenTaken))
+            TaskManager.Instance.ServerAddProgress(magazineStepIdWhenTaken, 1);
+
+        state = MotherState.ReadingMagazine;
+        readTimer = readSeconds;
+        agent.isStopped = true;
+        agent.ResetPath();
+    }
+
+    private void UpdateReadingMagazine()
+    {
+        // The magazine is in her hands (it follows her). She is busy reading and ignores the toys
+        if (takenMagazine != null)
+            takenMagazine.transform.SetPositionAndRotation(HoldPoint.position, HoldPoint.rotation);
+
+        readTimer -= Time.deltaTime;
+        if (readTimer > 0f) return;
+
+        FinishReadingMagazine();
+    }
+
+    private void FinishReadingMagazine()
+    {
+        if (takenMagazine != null)
+        {
+            if (takeMagazineAway) takenMagazine.ServerHide();   // she takes it with her
+            else takenMagazine.transform.SetPositionAndRotation(magazineHomePosition, magazineHomeRotation); // she puts it back
+        }
+
+        Debug.Log("MotherAI: she finished reading the magazine");
+        EnterMoving(); // back to her route
+    }
+
+    #endregion
+
     #region State: Alerted (she saw a toy that is not playing dead)
 
     private void EnterAlerted(Player target)
@@ -712,6 +942,7 @@ public class MotherAI : NetworkBehaviour
         alertTarget = target;
         alertTimer = 0f;
         agent.isStopped = true;
+        agent.velocity = Vector3.zero; // stop dead, no sliding towards the toy
     }
 
     private void UpdateAlerted()
@@ -729,10 +960,10 @@ public class MotherAI : NetworkBehaviour
         alertTimer += Time.deltaTime;
         if (alertTimer >= reactionTime)
         {
-            // Too late! The toy is frozen and the Mother goes to grab it
+            // Too late! The Mother runs to grab the toy.
+            // The toy is NOT frozen yet: it is caught only when she really reaches it (see UpdateGrabbing).
             grabTarget = alertTarget;
             alertTarget = null;
-            grabTarget.ServerSetCaught();
             EnterGrabbing();
         }
     }
@@ -751,10 +982,51 @@ public class MotherAI : NetworkBehaviour
 
     #region State: Grabbing (running to the caught toy)
 
+    // She could NOT pick the toy up (too far / no path): the toy escapes, it is free again
+    private void ReleaseToy(Player toy)
+    {
+        if (toy == null) return;
+
+        MotherCatchHandler handler = toy.GetComponent<MotherCatchHandler>();
+        if (handler != null) handler.ServerRelease();
+        else toy.ServerCatchByMother();
+    }
+
+    // She already HOLDS the toy: it is always thrown out of a window, nothing frees it.
+    // If she cannot walk to the window, the toy is thrown out of the nearest window anyway.
+    private void ThrowAnyway(Player toy)
+    {
+        if (toy == null) return;
+
+        ThrowWindow best = carryWindow;
+        if (best == null)
+        {
+            float bestDistance = float.MaxValue;
+            foreach (ThrowWindow w in windows)
+            {
+                if (w == null) continue;
+                float d = Vector3.Distance(w.ThrowPosition, toy.transform.position);
+                if (d < bestDistance) { bestDistance = d; best = w; }
+            }
+        }
+
+        if (best != null) toy.ServerThrowOutside(best.ThrowPosition);
+        else toy.ServerCatchByMother();
+    }
+
+    // How close she must get before bending down: never closer than her own body (scaled radius), so she doesn't push the toy
+    private float GrabRange()
+    {
+        float bodyRadius = agent.radius * Mathf.Max(transform.lossyScale.x, transform.lossyScale.z);
+        return Mathf.Max(grabDistance, bodyRadius + 0.5f);
+    }
+
     private void EnterGrabbing()
     {
         state = MotherState.Grabbing;
         grabTimer = 0f;
+        ResetStall();
+        agent.stoppingDistance = Mathf.Max(0.05f, GrabRange() - 0.3f);
         repathTimer = 0f;
         agent.isStopped = false;
         agent.speed = grabSpeed;
@@ -771,19 +1043,30 @@ public class MotherAI : NetworkBehaviour
 
         grabTimer += Time.deltaTime;
 
+        // The toy is not a valid target any more (it was thrown out, or it died): she gives up
+        if (grabTarget.IsThrownOutside() || grabTarget.IsDeadSpectator())
+        {
+            ReleaseToy(grabTarget);
+            grabTarget = null;
+            EnterAfterCatch();
+            return;
+        }
+
         // Close enough (flat distance, ignoring height)?
         Vector3 flat = grabTarget.transform.position - transform.position;
         flat.y = 0f;
-        if (flat.magnitude <= grabDistance)
+        if (flat.magnitude <= GrabRange() &&
+            Mathf.Abs(grabTarget.transform.position.y - (transform.position.y - agent.baseOffset * transform.lossyScale.y)) <= maxHeightDifference)
         {
-            StartCarrying();
+            grabTarget.ServerSetCaught(); // she reached it: NOW the toy is caught (frozen)
+            BeginPickUp();
             return;
         }
 
         // Couldn't reach the toy: throw it out anyway (without the window trip) so the game never gets stuck
         if (grabTimer >= grabTimeout)
         {
-            grabTarget.ServerCatchByMother();
+            ReleaseToy(grabTarget);
             grabTarget = null;
             EnterAfterCatch();
             return;
@@ -800,6 +1083,40 @@ public class MotherAI : NetworkBehaviour
 
     #endregion
 
+    #region State: PickingUp (she bends down and picks the toy up)
+
+    // NEW: she stops next to the frozen toy for "Pick Up Duration" seconds (the pick-up animation), then carries it
+    private void BeginPickUp()
+    {
+        if (pickUpDuration <= 0f)
+        {
+            StartCarrying();
+            return;
+        }
+
+        state = MotherState.PickingUp;
+        pickUpTimer = pickUpDuration;
+        agent.isStopped = true;
+        agent.ResetPath();
+        agent.velocity = Vector3.zero;
+    }
+
+    private void UpdatePickingUp()
+    {
+        if (grabTarget == null)
+        {
+            EnterAfterCatch();
+            return;
+        }
+
+        RotateTowardsDirection(grabTarget.transform.position - transform.position);
+
+        pickUpTimer -= Time.deltaTime;
+        if (pickUpTimer <= 0f) StartCarrying();
+    }
+
+    #endregion
+
     #region State: Carrying (walking to the nearest window)
 
     private void StartCarrying()
@@ -808,7 +1125,7 @@ public class MotherAI : NetworkBehaviour
         if (carryWindow == null)
         {
             Debug.LogWarning("MotherAI: no reachable window found. Add windows to the list and check the NavMesh.");
-            grabTarget.ServerCatchByMother();
+            ReleaseToy(grabTarget);
             grabTarget = null;
             EnterAfterCatch();
             return;
@@ -817,6 +1134,9 @@ public class MotherAI : NetworkBehaviour
         grabTarget.ServerPickUp(NetworkObject);
 
         state = MotherState.Carrying;
+        carryTimer = 0f;
+        ResetStall();
+        agent.stoppingDistance = defaultStoppingDistance;
         agent.isStopped = false;
         agent.speed = carrySpeed;
         SetDestinationNear(carryWindow.StandPosition);
@@ -826,6 +1146,22 @@ public class MotherAI : NetworkBehaviour
     {
         if (grabTarget == null || carryWindow == null)
         {
+            if (grabTarget != null) ThrowAnyway(grabTarget);
+            grabTarget = null;
+            carryWindow = null;
+            EnterAfterCatch();
+            return;
+        }
+
+        carryTimer += Time.deltaTime;
+        if (!HasArrived() && (AgentStalled() || carryTimer >= moveLegTimeout))
+        {
+            // >>> CHANGED: the message also shows the state of the agent, so you can see WHY she could not arrive
+            Debug.LogWarning("MotherAI: carrying path blocked; completing the catch to avoid leaving the player frozen. " +
+                             $"(hasPath {agent.hasPath}, remaining {agent.remainingDistance:0.00} m, path {agent.pathStatus}, stopping distance {agent.stoppingDistance:0.00})", this);
+            ThrowAnyway(grabTarget);
+            grabTarget = null;
+            carryWindow = null;
             EnterAfterCatch();
             return;
         }
@@ -883,17 +1219,42 @@ public class MotherAI : NetworkBehaviour
 
     #region Helpers
 
+    // >>> FIXED: "arrived" = she stands close to the destination she was sent to (flat distance).
+    // The old test needed agent.hasPath, but Unity DROPS the path the moment the agent arrives, so hasPath is false at
+    // the destination and she never "arrived": at the window she waited until the stall timer gave up, and the toy was
+    // released there instead of being thrown out. This test does not depend on hasPath.
+    // A destination she can't really reach (PathPartial) is still far from her, so it does not count as arrived.
     private bool HasArrived()
     {
-        return !agent.pathPending && agent.remainingDistance <= agent.stoppingDistance + 0.05f;
+        if (!agent.enabled || !agent.isOnNavMesh || agent.pathPending) return false;
+
+        Vector3 destination = agent.destination;
+        if (float.IsInfinity(destination.x) || float.IsInfinity(destination.y) || float.IsInfinity(destination.z))
+            return false; // there is no destination (the path was reset, or there was no NavMesh near the target)
+
+        Vector3 flat = destination - transform.position;
+        flat.y = 0f;
+        return flat.magnitude <= agent.stoppingDistance + 0.3f;
     }
 
     private void SetDestinationNear(Vector3 position)
     {
-        if (NavMesh.SamplePosition(position, out NavMeshHit hit, 2f, NavMesh.AllAreas))
+        if (!agent.enabled || !agent.isOnNavMesh) return;
+        NavMeshQueryFilter filter = new NavMeshQueryFilter
+        {
+            agentTypeID = agent.agentTypeID,
+            areaMask = agent.areaMask
+        };
+        // The Mother's root can sit far above the floor (Base Offset x scale), so we do NOT use her height.
+        // 1) sample at the target's real position (floor under the toy), 2) fall back to her own height.
+        if (NavMesh.SamplePosition(position, out NavMeshHit hit, 4f, filter) ||
+            NavMesh.SamplePosition(new Vector3(position.x, transform.position.y, position.z), out hit, 4f, filter))
             agent.SetDestination(hit.position);
         else
-            agent.SetDestination(position);
+        {
+            agent.ResetPath();
+            Debug.LogWarning("MotherAI: no NavMesh near destination " + position, this);
+        }
     }
 
     // The nearest window by REAL walking distance on the NavMesh (not straight-line distance)

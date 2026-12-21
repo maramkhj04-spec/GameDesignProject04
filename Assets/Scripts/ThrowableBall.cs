@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using Unity.Netcode;
+using Unity.Netcode.Components;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -46,7 +47,7 @@ public class ThrowableBall : NetworkBehaviour
     [Tooltip("The toy must be this close to the ball (from its edge) to pick it up with E")]
     [SerializeField] private float bodyPickupRange = 2.5f;
 
-    [Header("Holding (relative to the toy's body: x = right, y = up, z = forward). The Robot holds it in its hand instead")]
+    [Header("Holding (relative to the toy's body: x = right, y = up, z = forward). Used only if the toy has no Grab Point (CarryController). The Robot holds it in its hand instead")]
     [SerializeField] private Vector3 holdOffset = new Vector3(0.35f, 0.6f, 0.9f);
     [SerializeField] private float holdFollowSpeed = 25f;
 
@@ -92,10 +93,16 @@ public class ThrowableBall : NetworkBehaviour
         }
     }
 
+    // >>> NEW: where the ball started (the day starts again: a ball that a toy holds goes back here)
+    private Vector3 startPosition;
+    private Quaternion startRotation;
+
     private void Awake()
     {
         rb = GetComponent<Rigidbody>();
         colliders = GetComponentsInChildren<Collider>();
+        startPosition = transform.position;
+        startRotation = transform.rotation;
     }
 
     public override void OnNetworkSpawn()
@@ -120,6 +127,28 @@ public class ThrowableBall : NetworkBehaviour
     private void OnHolderChanged(ulong oldId, ulong newId)
     {
         SetCollidersEnabled(newId == NoId);
+
+        // The Robot's hand closes on the ball (file: robot_hand_grab)
+        if (newId != NoId && Holder != null && Holder.GetComponent<RobotArm>() != null)
+            SoundBank.PlayAt("robot_hand_grab", transform.position);
+    }
+
+    // Server: the ball hits something (files: ball_bounce). Everybody hears it.
+    private float lastBounceTime;
+
+    private void OnCollisionEnter(Collision collision)
+    {
+        if (!IsServer || !IsSpawned || IsHeld) return;
+        if (collision.relativeVelocity.magnitude < 1.2f) return;
+        if (Time.time - lastBounceTime < 0.12f) return;
+        lastBounceTime = Time.time;
+        BallSfxRpc(1);
+    }
+
+    [Rpc(SendTo.ClientsAndHost)]
+    private void BallSfxRpc(byte which)
+    {
+        SoundBank.PlayAt(which == 0 ? "ball_throw" : "ball_bounce", transform.position);
     }
 
     private void SetCollidersEnabled(bool value)
@@ -375,6 +404,14 @@ public class ThrowableBall : NetworkBehaviour
             return;
         }
 
+        // The toy has a Grab Point (hand, mouth...): the ball stays on it
+        CarryController carry = holder.GetComponent<CarryController>();
+        if (carry != null && carry.GrabPoint != null)
+        {
+            transform.position = carry.GrabPoint.position;
+            return;
+        }
+
         // Other toys: in front of the body
         Vector3 target = holder.transform.TransformPoint(holdOffset);
         float t = 1f - Mathf.Exp(-holdFollowSpeed * Time.deltaTime);
@@ -401,6 +438,25 @@ public class ThrowableBall : NetworkBehaviour
         Release(holder, direction * throwSpeed);
     }
 
+    // >>> NEW: SERVER. The day starts again (ToyRespawn calls it for the ball the toy holds): the toy lets it go and the
+    // ball goes back to the place where it started
+    public void ServerResetToStart()
+    {
+        if (!IsServer || !IsSpawned) return;
+
+        if (IsHeld) Release(Holder, Vector3.zero);
+
+        NetworkTransform netTransform = GetComponent<NetworkTransform>();
+        if (netTransform != null && netTransform.CanCommitToTransform)
+            netTransform.Teleport(startPosition, startRotation, transform.localScale);
+        else
+            transform.SetPositionAndRotation(startPosition, startRotation);
+
+        rb.linearVelocity = Vector3.zero;
+        rb.angularVelocity = Vector3.zero;
+        IsMoving = false;
+    }
+
     private void Release(Player thrower, Vector3 velocity)
     {
         netHolderId.Value = NoId;
@@ -412,6 +468,8 @@ public class ThrowableBall : NetworkBehaviour
 
         stillTimer = 0f;
         IsMoving = velocity.sqrMagnitude > 0.01f;
+
+        if (velocity.sqrMagnitude > 0.01f) BallSfxRpc(0); // file: ball_throw
 
         // Don't hit the toy that threw it, for a moment
         if (thrower != null && velocity.sqrMagnitude > 0.01f)
@@ -445,6 +503,7 @@ public class ThrowableBall : NetworkBehaviour
 
         Player holder = Holder;
         if (holder == null || !holder.IsOwner || IsToyBusy(holder)) return;
+        if (ToyUIState.CanvasHud) { ToyHUD.Prompt("Carrying the ball   -   [E] Drop      [Right Mouse] Throw"); return; }
 
         GUI.matrix = Matrix4x4.identity; // other OnGUI scripts scale the matrix
 

@@ -1,3 +1,4 @@
+using System.Collections;
 using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -88,6 +89,7 @@ public class Player : NetworkBehaviour
     // Things the other toy scripts need
     // ------------------------------------------------------------------
     public Rigidbody Body => rb;
+    public float InteractRange => interactRange;   // how far the toy can click (the paper edges scale their hold range with it)
     public Collider BodyCollider => ownCollider;
     public Vector3 MovementInput => movementInput;
     public ToyCharacterType CharacterType => characterType;
@@ -95,6 +97,7 @@ public class Player : NetworkBehaviour
     public float JumpForce => jumpForce;
     public PlayerHealth Health => health;
 
+    public AudioClip FootstepSfx => footstepSfx;
     public AudioClip AbilityUseSfx => abilityUseSfx;
     public AudioClip PlayDeadFallSfx => playDeadFallSfx;
     public AudioClip ThrownOutsideSfx => thrownOutsideSfx;
@@ -107,7 +110,8 @@ public class Player : NetworkBehaviour
     public bool CanReceiveInput => IsOwner && !netDeadSpectator.Value && !IsFrozenOutside && !IsCaught();
 
     // Same, and the toy is not lying "dead" on the floor: it can walk, use abilities, carry...
-    public bool CanAct => CanReceiveInput && !IsPlayingDead();
+    // (riding the skateboard also takes the control: the board moves the toy, so walking / carrying / abilities are off)
+    public bool CanAct => CanReceiveInput && !IsPlayingDead() && !IsRiding();
 
     private void Awake()
     {
@@ -168,7 +172,7 @@ public class Player : NetworkBehaviour
 
         // Jump input (Spacebar) - not while flying or riding the Giraffe. Carrying an item does NOT stop the jump
         if (Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame
-            && !IsFlightActive() && !IsClimbing())
+            && !IsFlightActive() && !IsClimbing() && !IsRiding())
         {
             jumpRequested = true;
         }
@@ -201,8 +205,8 @@ public class Player : NetworkBehaviour
         // Playing dead: PlayDeadController handles the fall
         if (IsPlayingDead()) return;
 
-        // Flying (FairyFlight) and riding the Giraffe (ToyClimber) move the toy themselves
-        if (IsFlightActive() || IsClimbing())
+        // Flying (FairyFlight), riding the Giraffe (ToyClimber) and riding the skateboard move the toy themselves
+        if (IsFlightActive() || IsClimbing() || IsRiding())
         {
             jumpRequested = false;
             return;
@@ -345,6 +349,15 @@ public class Player : NetworkBehaviour
         if (flight != null) flight.ServerForceLand();
     }
 
+    // Called by ReviveStation (on the server): the dead toy comes back to life with part of its health
+    public void ServerRevive(float healthFraction)
+    {
+        if (!IsServer || !netDeadSpectator.Value) return;
+
+        netDeadSpectator.Value = false;
+        if (health != null) health.ServerRevive(healthFraction);
+    }
+
     private void OnHealthChanged(int oldHp, int newHp)
     {
         if (newHp < oldHp)
@@ -457,6 +470,41 @@ public class Player : NetworkBehaviour
         }
     }
 
+    // Plays only the first "seconds" of the clip (for a long clip used as a short sound, like a footstep)
+    private AudioSource cutSource;
+    private int cutToken;
+    public void PlaySFXCut(AudioClip clip, float seconds)
+    {
+        if (clip == null || audioSource == null) return;
+        if (seconds <= 0f || seconds >= clip.length) { audioSource.PlayOneShot(clip); return; }
+
+        if (cutSource == null)
+        {
+            cutSource = gameObject.AddComponent<AudioSource>();
+            cutSource.playOnAwake = false;
+            cutSource.loop = false;
+            cutSource.outputAudioMixerGroup = audioSource.outputAudioMixerGroup;
+            cutSource.spatialBlend = audioSource.spatialBlend;
+            cutSource.minDistance = audioSource.minDistance;
+            cutSource.maxDistance = audioSource.maxDistance;
+            cutSource.rolloffMode = audioSource.rolloffMode;
+            cutSource.dopplerLevel = audioSource.dopplerLevel;
+            cutSource.spread = audioSource.spread;
+            cutSource.volume = audioSource.volume;
+        }
+
+        cutSource.Stop();
+        cutSource.clip = clip;
+        cutSource.Play();
+        StartCoroutine(StopCutAfter(++cutToken, seconds));
+    }
+
+    private IEnumerator StopCutAfter(int token, float seconds)
+    {
+        yield return new WaitForSeconds(seconds);
+        if (token == cutToken && cutSource != null) cutSource.Stop();
+    }
+
     #endregion
 
     // ------------------------------------------------------------------
@@ -471,6 +519,7 @@ public class Player : NetworkBehaviour
     public bool IsFlying() => flight != null && flight.IsFlying;
     public bool IsFlightActive() => flight != null && flight.IsFlightActive;
     public bool IsClimbing() => climber != null && climber.IsClimbing;
+    public bool IsRiding() => Skateboard.IsRiding(this);   // standing on a skateboard
 
     public Transform GetClimbAttachPoint() => seat != null ? seat.SeatPoint : null;
     public ToyCharacterType GetCharacterType() => characterType;

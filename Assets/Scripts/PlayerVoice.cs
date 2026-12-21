@@ -341,6 +341,8 @@ public class PlayerVoice : NetworkBehaviour
 
         if (remoteSource == null) return;
 
+        remoteSource.volume = GameSettings.Voice; // the Voice slider of the settings
+
         // The owner pressed V
         bool wantFilter = netVoiceFilter.Value;
         if (wantFilter != appliedFilter) ApplyFilter(wantFilter);
